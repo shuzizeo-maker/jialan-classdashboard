@@ -47,16 +47,21 @@ function defaultExamApp(url = DEFAULT_EXAM_URL, pinned = true) {
  *     心得資料存在成果牆自己的伺服器（/api/），嵌入或新分頁看到的是同一份；只有「班級代碼／老師登入」記在瀏覽器裡，嵌入時可能要再輸入一次。
  *     全新安裝或升級時，最下面一排還有空位（最多 3 個）就幫忙釘選。
  *   閱讀牆使用教學（Netlify）是給老師看的長篇教學 → 新分頁；成果牆的卡片和打開後的上方列也有「📖 使用教學」小連結。
+ * v1.22.0：🛠️ 教師工作台建置教學（2026-12-01 用 curl 檢查：school-affairs-teaching.netlify.app/install 回 200，標題「安裝教學｜教師工作台」）
+ *   給老師看的安裝／建置教學（建立試算表 → 貼上 3 個檔案 → 授權與部署）→ 新分頁，不釘選。
+ *   老師給的 app.netlify.com/projects/… 是 Netlify 的管理後台（要登入），不能放進儀表板，這裡用公開網址。
  */
 const RW_WALL_URL = 'https://reading-wall.pages.dev/';
 const RW_GUIDE_URL = 'https://readingwall.netlify.app/#top';
 const TUTORIAL_URL = 'https://classboard-teaching.netlify.app/';
+const TWB_GUIDE_URL = 'https://school-affairs-teaching.netlify.app/install';
 const JL_APPS = [
   { id: 'jl-learn', name: '嘉蘭樂學島', emoji: '🏝️', url: 'https://sites.google.com/ttct.edu.tw/jalanlearn?usp=sharing', desc: '嘉蘭國小的學習網站（Google 協作平台）', cat: '課堂', openMode: 'newtab' },
   { id: 'jl-toolbox', name: '嘉蘭工具箱', emoji: '🧰', url: 'https://shuzizeo-maker.github.io/jialan-toolbox/', desc: '柯北老師整理的教學行政小工具，會持續增加', cat: '課堂', openMode: 'embed' },
   { id: 'jl-guide', name: '儀表板教學網', emoji: '📘', url: TUTORIAL_URL, desc: '零基礎教學：一步一步學會用班級儀表板', cat: '其他', openMode: 'newtab' },
   { id: 'rw-wall', name: '閱讀成果牆', emoji: '📚', url: RW_WALL_URL, desc: '全班的閱讀心得與成果，投影給大家看', cat: '課堂', openMode: 'embed', pin: true },
-  { id: 'rw-guide', name: '閱讀牆使用教學', emoji: '📖', url: RW_GUIDE_URL, desc: '給老師看：閱讀成果牆的部署與使用教學', cat: '其他', openMode: 'newtab' }
+  { id: 'rw-guide', name: '閱讀牆使用教學', emoji: '📖', url: RW_GUIDE_URL, desc: '給老師看：閱讀成果牆的部署與使用教學', cat: '其他', openMode: 'newtab' },
+  { id: 'twb-guide', name: '教師工作台建置教學', emoji: '🛠️', url: TWB_GUIDE_URL, desc: '給老師看：一步一步把「教師工作台」建在自己的 Google 帳號（試算表＋Apps Script）', cat: '其他', openMode: 'newtab' }
 ];
 const BUILTIN_APP_IDS = ['exam', ...JL_APPS.map(a => a.id)];
 const jlApp = (a, order, pinned = false) => { const { pin, ...rest } = a; return { ...rest, pinned: !!pinned, order }; };
@@ -6653,8 +6658,8 @@ setTimeout(() => { try { refreshMusicAvail(); } catch (_) {} }, 400);
  *   次版號：新增功能
  *   修正號：小修正、調整外觀
  */
-const APP_VERSION = '1.21.1';
-const APP_UPDATED = '2026-11-25';
+const APP_VERSION = '1.22.0';
+const APP_UPDATED = '2026-12-01';
 (function showVersion() {
   const el = document.getElementById('appVer');
   if (el) { el.textContent = `v${APP_VERSION}`; el.title = `班級儀表板 v${APP_VERSION}（更新於 ${APP_UPDATED}）`; }
@@ -6667,6 +6672,11 @@ const APP_UPDATED = '2026-11-25';
  * 不一樣就跳出一次「🆕 這次更新了什麼」，按「知道了」才記住。
  */
 const RELEASE_NOTES = [
+  { v: '1.22.0', d: '2026-12-01',
+    add: ['🧩 應用中心多了「🛠️ 教師工作台建置教學」（給老師看，用新分頁打開）：一步一步把教師工作台建在自己的 Google 帳號。舊資料打開時自動補上，刪掉後不會再加回來；不會自動釘選。'],
+    change: ['版權文字和版本號改到最下面一排按鈕的下方，自己一行、置中，一定完整看得到（不會再被擠成「…」）；版本號的字也放大一點。按鈕那一排可以用滿整個寬度，⛶ 全螢幕還是在右下角，中間的內容會自動讓出位置，不會被蓋住。'],
+    remove: [],
+    fix: ['釘了好幾個應用、螢幕又比較窄（例如 1280 寬或開 150% 縮放）時，版權和版本號只剩「copyright@萬城…」看不完整。'] },
   { v: '1.21.1', d: '2026-11-25',
     add: [],
     change: ['最下面一排會依螢幕寬度自動調整：按鈕之間的留白跟著縮放（字不會變小），版權文字放不下時尾巴變成「…」（滑鼠移過去看得到全文）；真的放不下就換到第二行，不會被裁掉。'],
@@ -6863,7 +6873,7 @@ if (typeof globalThis !== 'undefined') {
     Fs: globalThis.__jlFs,
     
     APP_VERSION, askConfirm, addCoins, stu, fixStudentBook, fixClassBook, normalizePrizes, redeemCoins, undoRedemption, coinRecord, coinSummary, coinRecordText, coinRecordCSV, openCoinBook, openRedeem, renderStudents, CLASS_KEYS,
-    RELEASE_NOTES, cmpVer, notesBetween, maybeShowWhatsNew, openWhatsNew, openReleaseNotes, whatsNewDue, getPtMode: () => ptMode, setPtMode: m => { ptMode = m; }, chooseDrawStyle, pickDrawSeat, startDraw, skipDrawAnim, closeDrawStage, getDrawAnim: () => drawAnim, getDrawn: () => drawn, DRAW_STYLES, DRAW_STYLE_KEYS, wheelTargetAngle, wheelPath, isl, islDraw, islVisible, islandMode, renderTimerStyle, updateIslPill, islFinish, islFrame, timer, wheelMode, whl, whlLit, whlSVG, whlHex, buildWheel, updateWheel, whlFinish, whlCharSrc, whlDance, whlDanceKind, whlIsAppleWebKit, whlVisible, whlStopDance, WHL_DANCE, dm, dmSync, dmStop, dmWanted, dmUserAudio, dmToggle, dmBtnClick, dmSetVol, dmVol, dmPreview, dmStopPreview, dmRestore, DM_SRC, DM_RESTORE_MS, getAmbCur: () => ambCur, getMusicPlayingId: () => musicPlayingId, setMusicPlayingId: v => { musicPlayingId = v; }, applyWheelChar, whlCharStateText, loadWheelChar, whlShrinkImage, setWheelChar, resetWheelChar, WHL_N, WHL_BULBS, WHL_DEFAULT_IMG, WHL_IDB_KEY, TIMER_STYLE_OPTIONS, timerSet, showTimer, idbGet, parseExamUrl, examUrl, openExam, closeExam, isExamOpen, renderExamBtn, DEFAULT_EXAM_URL, APP_UPDATED, HOL_BUILTIN, HOL_WORK_BUILTIN, HOL_CACHE_KEY, HOL_CDN, parseHolJSON, holYear, holCache, resetHolCache: () => { _holCache = null; }, refreshHolidays, schoolDayOn, dayInfo, isOffDay, isSchoolDay, effWd, nextSchoolDay, holRunAround, buildHolidayParts, upcomingHolidays, normalizeSchoolDays, holStatusText, upsertSchoolDay, deleteSchoolDay, ctHoliday, regularSchedule, todaySchedule, subjectOnDate, classOnDate, weekTableHTML, renderSchedule, renderHomeworkPanel, setSdEdit: v => { sdEditId = v; }, normalizeApps, defaultApps, JL_APPS, RW_WALL_URL, RW_GUIDE_URL, appGuideUrl, appTileHTML, jlDefaults, BUILTIN_APP_IDS, addMissingBuiltins, TUTORIAL_URL, syncExamMirror, appList, appById, pinnedApps, renderAppButtons, openApp, closeApp, openAppCenter, setAppPinned, moveApp, upsertApp, deleteApp, ctApps, APP_MAX_PINNED, appCategories, filterAppTiles, getAppCat: () => appCat, setAppCat: c => { appCat = c; }, setAppQuery: q => { appQuery = q; }, setApEdit: v => { apEditId = v; }, getExam: () => exam, defaultAnnouncement, isDefaultAnnouncement, migrateAnnouncement, OLD_DEFAULT_ANN, buildAnnParts, buildHwAnnParts, SCAL_GAS_CODE, scalDaysInput, scalDays, SCAL_CAL_ID, SCAL_DAYS_DEFAULT, defaultSchoolCal, normalizeSchoolCal, normalizeScalPicks, scalEvent, scalEvents, parseSchoolCal, scalUrl, parseScalUrl, scalRefresh, scalAuto, scalInRange, scalExcluded, scalVisible, scalWhen, buildSchoolCalParts, scalSetPick, scalPickVisible, scalClearPicks, scalStatusText, scalRender, scalCopyCode, ctSchoolCal, setScalQuery: q => { scalQuery = q; }, getScalQuery: () => scalQuery, newYearReset, markHwAllDone, markTaskAllDone, withClassName, buildCountdownParts, migrateTaskAnnounce, migrateHomework,
+    RELEASE_NOTES, cmpVer, notesBetween, maybeShowWhatsNew, openWhatsNew, openReleaseNotes, whatsNewDue, getPtMode: () => ptMode, setPtMode: m => { ptMode = m; }, chooseDrawStyle, pickDrawSeat, startDraw, skipDrawAnim, closeDrawStage, getDrawAnim: () => drawAnim, getDrawn: () => drawn, DRAW_STYLES, DRAW_STYLE_KEYS, wheelTargetAngle, wheelPath, isl, islDraw, islVisible, islandMode, renderTimerStyle, updateIslPill, islFinish, islFrame, timer, wheelMode, whl, whlLit, whlSVG, whlHex, buildWheel, updateWheel, whlFinish, whlCharSrc, whlDance, whlDanceKind, whlIsAppleWebKit, whlVisible, whlStopDance, WHL_DANCE, dm, dmSync, dmStop, dmWanted, dmUserAudio, dmToggle, dmBtnClick, dmSetVol, dmVol, dmPreview, dmStopPreview, dmRestore, DM_SRC, DM_RESTORE_MS, getAmbCur: () => ambCur, getMusicPlayingId: () => musicPlayingId, setMusicPlayingId: v => { musicPlayingId = v; }, applyWheelChar, whlCharStateText, loadWheelChar, whlShrinkImage, setWheelChar, resetWheelChar, WHL_N, WHL_BULBS, WHL_DEFAULT_IMG, WHL_IDB_KEY, TIMER_STYLE_OPTIONS, timerSet, showTimer, idbGet, parseExamUrl, examUrl, openExam, closeExam, isExamOpen, renderExamBtn, DEFAULT_EXAM_URL, APP_UPDATED, HOL_BUILTIN, HOL_WORK_BUILTIN, HOL_CACHE_KEY, HOL_CDN, parseHolJSON, holYear, holCache, resetHolCache: () => { _holCache = null; }, refreshHolidays, schoolDayOn, dayInfo, isOffDay, isSchoolDay, effWd, nextSchoolDay, holRunAround, buildHolidayParts, upcomingHolidays, normalizeSchoolDays, holStatusText, upsertSchoolDay, deleteSchoolDay, ctHoliday, regularSchedule, todaySchedule, subjectOnDate, classOnDate, weekTableHTML, renderSchedule, renderHomeworkPanel, setSdEdit: v => { sdEditId = v; }, normalizeApps, defaultApps, JL_APPS, RW_WALL_URL, RW_GUIDE_URL, TWB_GUIDE_URL, appGuideUrl, appTileHTML, jlDefaults, BUILTIN_APP_IDS, addMissingBuiltins, TUTORIAL_URL, syncExamMirror, appList, appById, pinnedApps, renderAppButtons, openApp, closeApp, openAppCenter, setAppPinned, moveApp, upsertApp, deleteApp, ctApps, APP_MAX_PINNED, appCategories, filterAppTiles, getAppCat: () => appCat, setAppCat: c => { appCat = c; }, setAppQuery: q => { appQuery = q; }, setApEdit: v => { apEditId = v; }, getExam: () => exam, defaultAnnouncement, isDefaultAnnouncement, migrateAnnouncement, OLD_DEFAULT_ANN, buildAnnParts, buildHwAnnParts, SCAL_GAS_CODE, scalDaysInput, scalDays, SCAL_CAL_ID, SCAL_DAYS_DEFAULT, defaultSchoolCal, normalizeSchoolCal, normalizeScalPicks, scalEvent, scalEvents, parseSchoolCal, scalUrl, parseScalUrl, scalRefresh, scalAuto, scalInRange, scalExcluded, scalVisible, scalWhen, buildSchoolCalParts, scalSetPick, scalPickVisible, scalClearPicks, scalStatusText, scalRender, scalCopyCode, ctSchoolCal, setScalQuery: q => { scalQuery = q; }, getScalQuery: () => scalQuery, newYearReset, markHwAllDone, markTaskAllDone, withClassName, buildCountdownParts, migrateTaskAnnounce, migrateHomework,
     todaySchedule, regularSchedule, applyDayOverride, clearDayOverride, getOverride, periodChanged, subjectOnDate, dateOfWeekday,
     normalizeMusic, parseMusicUrl, nameFromUrl, musicNextIndex, nextLoopMode, addUrlTrack, addFileTrackMeta, removeTrack, setMusicLoop, cycleMusicLoop, addMusicFiles, pickMusicFiles, pickMusicFolder, musicStoredSummary, musicUsesBrowserCopy, canPickMusicFolder, fmtMB, refreshMusicAvail, musicIdbGet: k => idbGet(k), MUSIC_MAX_FOLDER,
     musicStepId, musicAfterEndId, playTrack, stopMusic, pauseMusic, playAmbient, renderMusic, renderAmbient, refreshMusicAvail, idbGet, idbSet, idbDel, idbDelPrefix,
