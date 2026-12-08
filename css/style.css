@@ -1266,3 +1266,11 @@ body.exam-open .whl-dancer { visibility: hidden; }
 @media (max-width: 1100px) {
   .bottomnav .spacer { display: none; }
 }
+
+/* ---------- v1.22.1：點名假別加上「🕯️ 喪假」 ----------
+ * 顏色用薄荷綠 #6ee7b7，和既有的病假紅、事假橘、公假青、曠課桃、遲到紫都分得出來；
+ * 深色字 #1d1d1d 對這塊底的對比約 10:1，深色主題也看得清楚。
+ * 假別按鈕本來就可以換行（窄螢幕兩顆一排），多一顆會多半排，不會擠出畫面。 */
+.att-tag.att-funeral, .att-seat.att-funeral { --att: #6ee7b7; }
+.att-tag.att-funeral { background: var(--att); color: #1d1d1d; }
+.att-seat.att-funeral { border-color: var(--att); }
