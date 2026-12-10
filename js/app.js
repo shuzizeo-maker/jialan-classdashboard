@@ -571,6 +571,315 @@ function load() {
   } catch (e) { console.warn(e); return ensureClasses(defaults()); }
 }
 // 把讀進來的資料（localStorage 或備份檔）補齊欄位、跑舊版轉換
+/* ---------------- 💌 每日鼓勵卡（v1.23.0） ----------------
+ * 每天第一次打開儀表板時，跳出一張「蓋著」的鼓勵卡；點一下（或 Enter／空白鍵）翻開，看到一句鼓勵的名人佳句和作者。
+ * 翻開後可以「🎲 再抽一張」或「關閉」。中間「現在時間」下面的 💌 今天的鼓勵卡、教師控制台 → 💌 鼓勵卡 都可以再看一次今天的卡片。
+ * 不重複：抽出的佳句記在 state.encourage.history（id＋日期），30 天內（今天往前算 29 天）抽過的不再抽；
+ *   全部都在 30 天內抽過（佳句太少或一直再抽）就改抽「最久沒抽到」的那一句，不會出錯。
+ * 佳句：內建 ENC_QUOTES（可以停用）＋老師自己加的（可以修改、刪除）。
+ * 多班級：鼓勵卡的設定、自己加的佳句、抽出紀錄都放在最上層 state.encourage（不在 CLASS_KEYS 裡），全校共用；
+ *   「今天跳過了沒」記在瀏覽器裡（ENC_LS_SHOWN），所以同一個瀏覽器一天只自動跳一次，不會每個班各跳一次。
+ * 跳出順序：第一次設定、🆕 這次更新了什麼、其他對話框、確認視窗、監考／應用全畫面、抽號動畫、簡潔畫面開著時先不跳，關掉後再跳。
+ */
+const ENC_REPEAT_DAYS = 30;
+const ENC_LS_SHOWN = 'jl-enc-shown';
+const ENC_QUOTES = [
+  { id: 'e01', text: '天生我材必有用。', author: '李白' },
+  { id: 'e02', text: '長風破浪會有時，直掛雲帆濟滄海。', author: '李白' },
+  { id: 'e03', text: '會當凌絕頂，一覽眾山小。', author: '杜甫' },
+  { id: 'e04', text: '讀書破萬卷，下筆如有神。', author: '杜甫' },
+  { id: 'e05', text: '欲窮千里目，更上一層樓。', author: '王之渙' },
+  { id: 'e06', text: '莫愁前路無知己，天下誰人不識君。', author: '高適' },
+  { id: 'e07', text: '海內存知己，天涯若比鄰。', author: '王勃' },
+  { id: 'e08', text: '千淘萬漉雖辛苦，吹盡狂沙始到金。', author: '劉禹錫' },
+  { id: 'e09', text: '沉舟側畔千帆過，病樹前頭萬木春。', author: '劉禹錫' },
+  { id: 'e10', text: '野火燒不盡，春風吹又生。', author: '白居易' },
+  { id: 'e11', text: '山重水複疑無路，柳暗花明又一村。', author: '陸游' },
+  { id: 'e12', text: '紙上得來終覺淺，絕知此事要躬行。', author: '陸游' },
+  { id: 'e13', text: '千磨萬擊還堅勁，任爾東西南北風。', author: '鄭燮' },
+  { id: 'e14', text: '咬定青山不放鬆，立根原在破巖中。', author: '鄭燮' },
+  { id: 'e15', text: '落紅不是無情物，化作春泥更護花。', author: '龔自珍' },
+  { id: 'e16', text: '不畏浮雲遮望眼，自緣身在最高層。', author: '王安石' },
+  { id: 'e17', text: '等閒識得東風面，萬紫千紅總是春。', author: '朱熹' },
+  { id: 'e18', text: '問渠那得清如許？為有源頭活水來。', author: '朱熹' },
+  { id: 'e19', text: '少年易老學難成，一寸光陰不可輕。', author: '朱熹' },
+  { id: 'e20', text: '不經一番寒徹骨，怎得梅花撲鼻香。', author: '黃檗禪師' },
+  { id: 'e21', text: '寶劍鋒從磨礪出，梅花香自苦寒來。', author: '' },
+  { id: 'e22', text: '世上無難事，只怕有心人。', author: '' },
+  { id: 'e23', text: '黑髮不知勤學早，白首方悔讀書遲。', author: '顏真卿' },
+  { id: 'e24', text: '三更燈火五更雞，正是男兒讀書時。', author: '顏真卿' },
+  { id: 'e25', text: '書山有路勤為徑，學海無涯苦作舟。', author: '韓愈' },
+  { id: 'e26', text: '業精於勤，荒於嬉；行成於思，毀於隨。', author: '韓愈' },
+  { id: 'e27', text: '少壯不努力，老大徒傷悲。', author: '《長歌行》' },
+  { id: 'e28', text: '盛年不重來，一日難再晨。', author: '陶淵明' },
+  { id: 'e29', text: '及時當勉勵，歲月不待人。', author: '陶淵明' },
+  { id: 'e30', text: '路漫漫其修遠兮，吾將上下而求索。', author: '屈原' },
+  { id: 'e31', text: '鍥而不舍，金石可鏤。', author: '荀子' },
+  { id: 'e32', text: '不積跬步，無以至千里；不積小流，無以成江海。', author: '荀子' },
+  { id: 'e33', text: '騏驥一躍，不能十步；駑馬十駕，功在不舍。', author: '荀子' },
+  { id: 'e34', text: '青，取之於藍，而青於藍。', author: '荀子' },
+  { id: 'e35', text: '千里之行，始於足下。', author: '老子' },
+  { id: 'e36', text: '合抱之木，生於毫末；九層之臺，起於累土。', author: '老子' },
+  { id: 'e37', text: '天下大事，必作於細。', author: '老子' },
+  { id: 'e38', text: '三人行，必有我師焉。', author: '孔子' },
+  { id: 'e39', text: '學而時習之，不亦說乎？', author: '孔子' },
+  { id: 'e40', text: '知之者不如好之者，好之者不如樂之者。', author: '孔子' },
+  { id: 'e41', text: '敏而好學，不恥下問。', author: '孔子' },
+  { id: 'e42', text: '學而不厭，誨人不倦。', author: '孔子' },
+  { id: 'e43', text: '工欲善其事，必先利其器。', author: '孔子' },
+  { id: 'e44', text: '有志者事竟成。', author: '《後漢書》' },
+  { id: 'e45', text: '精誠所至，金石為開。', author: '《後漢書》' },
+  { id: 'e46', text: '天行健，君子以自強不息。', author: '《周易》' },
+  { id: 'e47', text: '地勢坤，君子以厚德載物。', author: '《周易》' },
+  { id: 'e48', text: '苟日新，日日新，又日新。', author: '《大學》' },
+  { id: 'e49', text: '玉不琢，不成器；人不學，不知道。', author: '《禮記・學記》' },
+  { id: 'e50', text: '獨學而無友，則孤陋而寡聞。', author: '《禮記・學記》' },
+  { id: 'e51', text: '博學之，審問之，慎思之，明辨之，篤行之。', author: '《中庸》' },
+  { id: 'e52', text: '老驥伏櫪，志在千里。', author: '曹操' },
+  { id: 'e53', text: '非淡泊無以明志，非寧靜無以致遠。', author: '諸葛亮' },
+  { id: 'e54', text: '士不可以不弘毅，任重而道遠。', author: '曾子' },
+  { id: 'e55', text: '博觀而約取，厚積而薄發。', author: '蘇軾' },
+  { id: 'e56', text: '古之立大事者，不惟有超世之才，亦必有堅忍不拔之志。', author: '蘇軾' },
+  { id: 'e57', text: '繩鋸木斷，水滴石穿。', author: '羅大經《鶴林玉露》' },
+  { id: 'e58', text: '明日復明日，明日何其多。我生待明日，萬事成蹉跎。', author: '錢福《明日歌》' },
+  { id: 'e59', text: '志不立，天下無可成之事。', author: '王守仁' },
+  { id: 'e60', text: '臨淵羨魚，不如退而結網。', author: '《漢書》' }
+];
+const encBuiltinIds = () => (ENC_BUILTIN_IDS = ENC_BUILTIN_IDS || new Set(ENC_QUOTES.map(q => q.id)));
+let ENC_BUILTIN_IDS = null;   // 第一次整理資料時才建立（開機讀資料時這一段還沒執行到）
+function encDefaults() { return { auto: true, custom: [], off: [], history: [], today: null, petIdx: 0, shown: '' }; }
+// 整理鼓勵卡資料（舊資料沒有這一塊就用預設；壞掉的欄位清掉）
+function normalizeEncourage(e) {
+  const o = encDefaults();
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return o;
+  o.auto = e.auto !== false;
+  const ids = new Set();
+  o.custom = (Array.isArray(e.custom) ? e.custom : []).filter(q => q && typeof q === 'object').map(q => ({
+    id: String(q.id || '').trim(), text: String(q.text || '').trim().slice(0, 120), author: String(q.author || '').trim().slice(0, 30)
+  })).filter(q => { if (!q.id || !/^c/.test(q.id) || ids.has(q.id) || encBuiltinIds().has(q.id) || !q.text) return false; ids.add(q.id); return true; });
+  o.off = [...new Set((Array.isArray(e.off) ? e.off : []).filter(x => typeof x === 'string' && encBuiltinIds().has(x)))];
+  const known = new Set([...encBuiltinIds(), ...o.custom.map(q => q.id)]);
+  o.history = (Array.isArray(e.history) ? e.history : []).filter(h => h && typeof h === 'object' && known.has(h.id) && /^\d{4}-\d{2}-\d{2}$/.test(h.d)).map(h => ({ id: h.id, d: h.d }));
+  if (o.history.length > 400) o.history = o.history.slice(-400);
+  if (e.today && typeof e.today === 'object' && known.has(e.today.id) && /^\d{4}-\d{2}-\d{2}$/.test(e.today.d)) o.today = { id: e.today.id, d: e.today.d };
+  o.petIdx = Number.isFinite(+e.petIdx) ? Math.max(0, Math.floor(+e.petIdx)) : 0;
+  o.shown = typeof e.shown === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.shown) ? e.shown : '';
+  return o;
+}
+// 開機時整理一次；之後直接用同一個物件（每次都重新整理的話，編輯中的佳句會變成舊的複本，改了存不進去）
+const encState = () => (state.encourage && state.encourage._ok ? state.encourage : (state.encourage = { ...normalizeEncourage(state.encourage), _ok: true }));
+// 可以用的佳句：內建（沒停用的）＋自己加的
+function encPool() {
+  const e = encState(), off = new Set(e.off);
+  return [...ENC_QUOTES.filter(q => !off.has(q.id)).map(q => ({ ...q, builtin: true })), ...e.custom.map(q => ({ ...q, builtin: false }))];
+}
+const encAllQuotes = () => { const e = encState(), off = new Set(e.off); return [...ENC_QUOTES.map(q => ({ ...q, builtin: true, off: off.has(q.id) })), ...e.custom.map(q => ({ ...q, builtin: false, off: false }))]; };
+function encQuoteById(id) { return encAllQuotes().find(q => q.id === id) || null; }
+// 兩個日期差幾天（b − a）
+const encDaysBetween = (a, b) => Math.round((dkDate(b) - dkDate(a)) / 86400000);
+// 抽一張：排除 30 天內抽過的；都不行就挑最久沒抽到的（一樣久就隨機）
+function encPick(today = dateKey(), rnd = Math.random) {
+  const e = encState(), pool = encPool();
+  if (!pool.length) return null;
+  const last = {};
+  e.history.forEach(h => { const n = encDaysBetween(h.d, today); if (!(h.id in last) || n < last[h.id]) last[h.id] = n; });
+  const fresh = pool.filter(q => !(q.id in last) || last[q.id] >= ENC_REPEAT_DAYS || last[q.id] < 0);
+  let cand = fresh, fallback = false;
+  if (!cand.length) {
+    fallback = true;
+    const oldest = Math.max(...pool.map(q => last[q.id] ?? 1e9));
+    cand = pool.filter(q => (last[q.id] ?? 1e9) === oldest);
+  }
+  const q = cand[Math.floor(rnd() * cand.length)] || cand[0];
+  return { quote: q, fallback };
+}
+// 記下抽出的佳句
+function encRecord(id, today = dateKey()) {
+  const e = encState();
+  e.history = e.history.filter(h => { const n = encDaysBetween(h.d, today); return n >= 0 && n < 400; });
+  e.history.push({ id, d: today });
+  e.today = { id, d: today };
+}
+// 今天的卡片（還沒有、或那一句被刪除／停用了，就抽一張新的）
+function encTodayQuote(today = dateKey(), forceNew = false) {
+  const e = encState();
+  if (!forceNew && e.today && e.today.d === today) {
+    const q = encQuoteById(e.today.id);
+    if (q && !q.off) return q;
+  }
+  const p = encPick(today);
+  if (!p) return null;
+  encRecord(p.quote.id, today);
+  e.petIdx = (e.petIdx + 1) % 1000;
+  save();
+  return encQuoteById(p.quote.id);
+}
+// 班寵：班上用金幣收集到的動物（輪流出現）；還沒有就用 🐕
+function encPetEmoji() {
+  let pets = [];
+  try { pets = [...classSpecies()].map(spById).filter(s => s && s.cat === 'animal').map(s => s.emoji).filter(Boolean); } catch (err) { pets = []; }
+  if (!pets.length) return '🐕';
+  return pets[encState().petIdx % pets.length];
+}
+// 「今天自動跳過了沒」：記在這個瀏覽器裡
+// 記在兩個地方：state.encourage.shown（跟著備份走）和瀏覽器的 jl-enc-shown（存檔有延遲，馬上重新整理也不會漏）
+function encShownDate() {
+  let ls = ''; try { ls = localStorage.getItem(ENC_LS_SHOWN) || ''; } catch (e) {}
+  const st = encState().shown || '';
+  return ls > st ? ls : st;
+}
+function encMarkShown(d) { encState().shown = d; save(); try { localStorage.setItem(ENC_LS_SHOWN, d); } catch (e) {} }
+
+const enc = { open: false, flipped: false, timer: 0, auto: false };
+function encIsOpen() { return enc.open; }
+// 有其他東西在前面時先等：第一次設定、對話框（含 🆕 這次更新了什麼、教師控制台）、確認視窗、監考／應用、抽號動畫、簡潔畫面
+function encBusy() {
+  if (!state.settings.setupDone) return true;
+  const modal = $('#modal'); if (modal && !modal.classList.contains('hidden')) return true;
+  const ask = document.getElementById('askConfirm'); if (ask && ask.style.display === 'flex') return true;
+  if (typeof isExamOpen === 'function' && isExamOpen()) return true;
+  if (typeof drawAnim !== 'undefined' && drawAnim.busy) return true;
+  const ds = $('#drawStage'); if (ds && ds.style.display !== 'none' && ds.style.display !== '') return true;
+  if (document.body.classList.contains('clean')) return true;
+  return false;
+}
+function encRenderCard(q) {
+  const pet = encPetEmoji();
+  ['encBackPet', 'encFrontPet'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = pet; });
+  const qt = $('#encQuote'), au = $('#encAuthor');
+  if (qt) { qt.textContent = q ? q.text : '今天也要開開心心、加油喔！'; qt.classList.toggle('long', !!q && q.text.length > 22); }
+  if (au) au.textContent = q && q.author ? `—— ${q.author}` : '';
+}
+// 打開鼓勵卡（蓋著）。auto＝每天第一次打開時自動跳出來的
+function openEncourage(opt = {}) {
+  const today = dateKey();
+  const q = encTodayQuote(today, !!opt.redraw);
+  const ov = $('#encOverlay'); if (!ov) return false;
+  encRenderCard(q);
+  enc.open = true; enc.flipped = false; enc.auto = !!opt.auto;
+  ov.classList.remove('flipped');
+  ov.style.display = 'flex';
+  $('#encActions').style.display = 'none';
+  $('#encTip').style.display = '';
+  if (opt.auto) encMarkShown(today);
+  setTimeout(() => { const f = $('#encFlip'); f && f.focus({ preventScroll: true }); }, 60);
+  return true;
+}
+function encFlip() {
+  if (!enc.open || enc.flipped) return;
+  enc.flipped = true;
+  $('#encOverlay').classList.add('flipped');
+  $('#encActions').style.display = 'flex';
+  $('#encTip').style.display = 'none';
+  setTimeout(() => { const b = $('#encClose'); b && b.focus({ preventScroll: true }); }, 700);
+}
+function closeEncourage() {
+  const ov = $('#encOverlay'); if (ov) ov.style.display = 'none';
+  enc.open = false;
+}
+// 每天第一次打開：自動跳出（有別的視窗就等）
+function maybeShowEncourage() {
+  clearTimeout(enc.timer);
+  const today = dateKey();
+  if (!encState().auto || encShownDate() === today || enc.open) return false;
+  if (!encPool().length) return false;
+  // 🆕 這次更新了什麼 還沒跳出來（1.2 秒後才檢查）時也先等
+  const wnPending = whatsNewDue() && notesBetween(state.settings.seenVersion).length > 0;
+  if (encBusy() || wnPending) { enc.timer = setTimeout(maybeShowEncourage, 1500); return false; }
+  return openEncourage({ auto: true });
+}
+(function bindEncourage() {
+  const ov = $('#encOverlay'); if (!ov) return;
+  const flip = $('#encFlip');
+  flip.addEventListener('click', encFlip);
+  flip.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); encFlip(); } });
+  $('#encClose').onclick = () => closeEncourage();
+  $('#encAgain').onclick = () => {
+    const q = encTodayQuote(dateKey(), true);
+    if (!q) { toast('目前沒有可以用的佳句，請到「教師控制台 → 💌 鼓勵卡」加入'); return; }
+    // 翻回去蓋著，換好內容再讓小朋友翻開
+    enc.flipped = false;
+    ov.classList.remove('flipped');
+    $('#encActions').style.display = 'none';
+    $('#encTip').style.display = '';
+    const swap = () => encRenderCard(q);
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) swap(); else setTimeout(swap, 380);
+    setTimeout(() => { flip.focus({ preventScroll: true }); }, 60);
+  };
+  ov.addEventListener('click', e => { if (e.target === ov) closeEncourage(); });
+  const rb = $('#encReopen'); if (rb) rb.onclick = () => openEncourage({});
+  enc.timer = setTimeout(maybeShowEncourage, 1800);
+})();
+
+/* ---- 教師控制台 → 💌 鼓勵卡 ---- */
+let encEditId = null;   // null：沒在編輯；''：新增；其他：編輯這一句（自己加的）
+function ctEncourage(el) {
+  const e = encState(), today = dateKey();
+  const all = encAllQuotes();
+  const tq = e.today && e.today.d === today ? encQuoteById(e.today.id) : null;
+  const recent = new Set(e.history.filter(h => { const n = encDaysBetween(h.d, today); return n >= 0 && n < ENC_REPEAT_DAYS; }).map(h => h.id));
+  const lastOf = id => { const hs = e.history.filter(h => h.id === id).map(h => h.d).sort(); return hs.length ? hs[hs.length - 1] : ''; };
+  const ed = encEditId ? e.custom.find(q => q.id === encEditId) : null;
+  const editing = encEditId !== null && (encEditId === '' || ed);
+  el.innerHTML = `
+    <p class="sub">每天第一次打開儀表板時，會跳出一張蓋著的鼓勵卡，點一下翻開就看到一句鼓勵的名人佳句。同一句佳句 30 天內不會重複；佳句不夠時，會改抽最久沒抽到的那一句。</p>
+    <div class="enc-ct-top">
+      <label class="chk"><input type="checkbox" id="encAuto" ${e.auto ? 'checked' : ''}> 每天第一次打開時自動跳出鼓勵卡</label>
+      <button type="button" class="btn" id="encShowNow">💌 現在顯示今天的鼓勵卡</button>
+    </div>
+    <p class="sub enc-today">${tq ? `今天的佳句：<b>${esc(tq.text)}</b>${tq.author ? ` —— ${esc(tq.author)}` : ''}` : '今天還沒有抽出佳句。'}</p>
+    <div class="enc-ct-edit field">
+      <span>${ed ? '✏️ 修改自己加的佳句' : '➕ 新增自己的佳句'}</span>
+      <textarea id="encText" maxlength="120" rows="2" placeholder="例如：每天進步一點點，就是最棒的自己。">${editing && ed ? esc(ed.text) : ''}</textarea>
+      <input id="encAuthorIn" type="text" maxlength="30" placeholder="作者或出處（可以不填）" value="${editing && ed ? esc(ed.author) : ''}">
+      <div class="err" id="encErr"></div>
+      <div class="modal-actions" style="justify-content:flex-start">
+        ${editing ? '<button type="button" class="btn" id="encCancel">取消</button>' : ''}
+        <button type="button" class="primary" id="encSave">${ed ? '儲存修改' : '新增佳句'}</button>
+      </div>
+    </div>
+    <p class="sub">佳句共 ${all.length} 句（內建 ${ENC_QUOTES.length} 句、自己加的 ${e.custom.length} 句），目前可以使用 ${encPool().length} 句。</p>
+    <div class="enc-list" id="encList">${all.map(q => `<div class="enc-row${q.off ? ' off' : ''}" data-id="${esc(q.id)}">
+        <div class="enc-row-text"><b>${esc(q.text)}</b><small>${q.author ? `—— ${esc(q.author)}` : ''}${q.builtin ? '　<span class="enc-tag">內建</span>' : '　<span class="enc-tag mine">自己加的</span>'}${q.off ? '　<span class="enc-tag off">已停用</span>' : ''}${recent.has(q.id) ? `　<span class="enc-tag recent">30 天內抽過（${esc(lastOf(q.id).slice(5).replace('-', '/'))}）</span>` : ''}</small></div>
+        <div class="enc-row-btns">
+          ${q.builtin
+            ? `<button type="button" class="btn" data-enc-toggle="${esc(q.id)}">${q.off ? '✅ 啟用' : '🚫 停用'}</button>`
+            : `<button type="button" class="btn" data-enc-edit="${esc(q.id)}">✏️ 修改</button><button type="button" class="btn danger" data-enc-del="${esc(q.id)}">🗑️ 刪除</button>`}
+        </div>
+      </div>`).join('')}</div>`;
+  $('#encAuto').onchange = ev => { encState().auto = ev.target.checked; save(); toast(ev.target.checked ? '💌 每天第一次打開時會跳出鼓勵卡' : '💌 已關閉自動跳出（還是可以用 💌 按鈕手動打開）'); };
+  $('#encShowNow').onclick = () => { closeModal(); setTimeout(() => openEncourage({}), 50); };
+  $('#encSave').onclick = () => {
+    const text = $('#encText').value.trim(), author = $('#encAuthorIn').value.trim();
+    if (!text) { $('#encErr').textContent = '請先寫下佳句'; $('#encText').focus(); return; }
+    const s = encState();
+    if (ed) { ed.text = text.slice(0, 120); ed.author = author.slice(0, 30); }
+    else s.custom.push({ id: 'c' + uid(), text: text.slice(0, 120), author: author.slice(0, 30) });
+    encEditId = null; save(); toast(ed ? '已儲存修改' : '➕ 已新增佳句');
+    ctEncourage(el);
+  };
+  const cancel = $('#encCancel'); if (cancel) cancel.onclick = () => { encEditId = null; ctEncourage(el); };
+  el.onclick = async ev => {
+    const t = ev.target.closest('[data-enc-toggle],[data-enc-edit],[data-enc-del]'); if (!t) return;
+    const s = encState();
+    if (t.dataset.encToggle) {
+      const id = t.dataset.encToggle;
+      s.off = s.off.includes(id) ? s.off.filter(x => x !== id) : [...s.off, id];
+      save(); ctEncourage(el); return;
+    }
+    if (t.dataset.encEdit) { encEditId = t.dataset.encEdit; ctEncourage(el); const ta = $('#encText'); ta && ta.focus(); return; }
+    if (t.dataset.encDel) {
+      const id = t.dataset.encDel, q = s.custom.find(x => x.id === id); if (!q) return;
+      if (!(await askConfirm(`確定刪除這一句自己加的佳句？\n「${q.text}」`, '刪除', { danger: true }))) { ctEncourage($('#ctBody')); return; }
+      s.custom = s.custom.filter(x => x.id !== id);
+      s.history = s.history.filter(h => h.id !== id);
+      if (s.today && s.today.id === id) s.today = null;
+      if (encEditId === id) encEditId = null;
+      save(); toast('已刪除'); ctEncourage($('#ctBody'));
+    }
+  };
+}
+
 function normalizeState(s) {
   {
     const d = defaults();
@@ -582,6 +891,7 @@ function normalizeState(s) {
     const merged = { ...d, ...s, settings: { ...d.settings, ...s.settings, loc: { ...d.settings.loc, ...(s.settings?.loc || {}) } }, ui: { ...d.ui, ...s.ui }, forest: { ...d.forest, ...s.forest }, backup: { ...d.backup, ...(s.backup || {}) }, ttOverrides: (s.ttOverrides && typeof s.ttOverrides === 'object') ? s.ttOverrides : {}, music: normalizeMusic(s.music) };
     if (!Array.isArray(merged.homework)) merged.homework = [];
     merged.attendance = normalizeAttendance(merged.attendance);
+    merged.encourage = normalizeEncourage(merged.encourage);   // v1.23.0 💌 每日鼓勵卡（全校共用）
     if (!parseExamUrl(merged.settings.examUrl).ok) merged.settings.examUrl = d.settings.examUrl;
     merged.settings.examBtn = merged.settings.examBtn !== false;
     // v1.14.0 🧩 應用中心：舊資料沒有 apps → 用監考設定建立（監考是第一個內建應用）
@@ -5061,7 +5371,7 @@ function teacherOpen(tab, focusSel) {
 let consoleTab = 'basic';
 function openConsole(tab) {
   if (tab) consoleTab = tab;
-  const tabs = [['basic', '基本資料'], ['classes', '班級管理'], ['seats', '座號與名單'], ['timetable', '週課表'], ['schedule', '作息時間'], ['holiday', '🎌 假日'], ['scal', '📅 學校行事曆'], ['tasks', '每日任務'], ['points', '加扣金幣／兌換'], ['apps', '🧩 應用中心'], ['data', '資料管理'], ['notes', '📜 更新紀錄']];
+  const tabs = [['basic', '基本資料'], ['classes', '班級管理'], ['seats', '座號與名單'], ['timetable', '週課表'], ['schedule', '作息時間'], ['holiday', '🎌 假日'], ['scal', '📅 學校行事曆'], ['tasks', '每日任務'], ['points', '加扣金幣／兌換'], ['apps', '🧩 應用中心'], ['enc', '💌 鼓勵卡'], ['data', '資料管理'], ['notes', '📜 更新紀錄']];
   openModal(`<button class="close" data-close>✕</button>
     <h2>🛠️ 教師控制台</h2><p class="sub">TEACHER CONSOLE・修改後按「儲存」立即生效</p>
     ${isMulti() && classList().length > 1 ? `<div class="ct-class"><span>目前班級</span><select id="ctClassSel">${classList().map(c => `<option value="${esc(c.id)}"${c.id === state.curClass ? ' selected' : ''}>${esc(classLabel(c))}</option>`).join('')}</select><small>名單、公告、每日任務、加扣金幣都是改這一班</small></div>` : ''}
@@ -5070,7 +5380,7 @@ function openConsole(tab) {
   $$('[data-ct]').forEach(b => b.onclick = () => openConsole(b.dataset.ct));
   const sel = $('#ctClassSel');
   if (sel) sel.onchange = () => { switchClass(sel.value); openConsole(consoleTab); };
-  ({ basic: ctBasic, classes: ctClasses, seats: ctSeats, timetable: ctTimetable, schedule: ctSchedule, holiday: ctHoliday, scal: ctSchoolCal, tasks: ctTasks, points: ctPoints, apps: ctApps, data: ctData, notes: ctNotes })[consoleTab]($('#ctBody'));
+  ({ basic: ctBasic, classes: ctClasses, seats: ctSeats, timetable: ctTimetable, schedule: ctSchedule, holiday: ctHoliday, scal: ctSchoolCal, tasks: ctTasks, points: ctPoints, apps: ctApps, enc: ctEncourage, data: ctData, notes: ctNotes })[consoleTab]($('#ctBody'));
 }
 
 function ctBasic(el) {
@@ -6269,6 +6579,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (isExamOpen()) return;   // 監考中不要用 Esc 關東西
     if (isZoomMode()) { setZoomMode(false); return; }
+    if (encIsOpen()) { closeEncourage(); return; }
     if (!$('#modal').classList.contains('hidden') && !celebrateQueue.running) closeModal();
   }
 });
@@ -6668,8 +6979,8 @@ setTimeout(() => { try { refreshMusicAvail(); } catch (_) {} }, 400);
  *   次版號：新增功能
  *   修正號：小修正、調整外觀
  */
-const APP_VERSION = '1.22.2';
-const APP_UPDATED = '2026-12-08';
+const APP_VERSION = '1.23.0';
+const APP_UPDATED = '2026-12-10';
 (function showVersion() {
   const el = document.getElementById('appVer');
   if (el) { el.textContent = `v${APP_VERSION}`; el.title = `班級儀表板 v${APP_VERSION}（更新於 ${APP_UPDATED}）`; }
@@ -6682,6 +6993,13 @@ const APP_UPDATED = '2026-12-08';
  * 不一樣就跳出一次「🆕 這次更新了什麼」，按「知道了」才記住。
  */
 const RELEASE_NOTES = [
+  { v: '1.23.0', d: '2026-12-10',
+    add: [
+      '💌 每日鼓勵卡：每天第一次打開儀表板時，會跳出一張蓋著的粉紫色卡片，點一下（或按 Enter／空白鍵）翻開，看到一句鼓勵的名人佳句和作者。翻開後可以「🎲 再抽一張」或「關閉」。內建 60 句適合小朋友的佳句。',
+      '同一句佳句 30 天內不會重複；佳句不夠時，會改抽最久沒抽到的那一句。卡片上有班寵（班上收集到的動物，輪流出現）和知心。',
+      '想再看一次今天的卡片：中間「現在時間」下面的「💌 今天的鼓勵卡」，或「教師控制台 → 💌 鼓勵卡」。教師控制台裡也可以自己新增、修改、刪除佳句，或停用不想用的內建佳句，也可以關閉每天自動跳出。'
+    ],
+    change: [], remove: [], fix: [] },
   { v: '1.22.2', d: '2026-12-08',
     add: [],
     change: ['📚 閱讀成果牆改成「用新分頁打開」：應用中心的卡片、最下面一排釘選的按鈕都一樣，儀表板會留在原本的分頁。以前存好的成果牆（設定成「在儀表板裡打開」）也會自動改成新分頁，釘選和順序不變。'],
@@ -6884,7 +7202,7 @@ function ctNotes(el) {
 wnTimer = setTimeout(maybeShowWhatsNew, 1200);
 // 測試用 hook（正式畫面不依賴）
 if (typeof globalThis !== 'undefined') {
-  globalThis.__jlTest = {
+  globalThis.__jlTest = { ENC_QUOTES, ENC_REPEAT_DAYS, normalizeEncourage, encPool, encAllQuotes, encPick, encTodayQuote, encPetEmoji, openEncourage, closeEncourage, encFlip, encIsOpen, maybeShowEncourage, encBusy, encShownDate, ctEncourage,
     goto, renderWeekPlanner, renderTasksPage, weekdaysOf, weekRangeLabel, ensureWeekDraft, copyWeekLines, applyWeekPlan, applyTheme, THEMES,
     getWeekDraft: () => weekDraft,
     VoiceFilter: window.VoiceFilter,

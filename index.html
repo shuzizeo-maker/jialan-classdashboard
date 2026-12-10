@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
 <link rel="icon" href="images/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" sizes="180x180">
-<link rel="stylesheet" href="css/style.css?v=1.22.2">
+<link rel="stylesheet" href="css/style.css?v=1.23.0">
 </head>
 <body>
 
@@ -160,6 +160,7 @@
           <div class="tool-body" data-body="clock">
             <div class="big-clock" id="bigClock">00:00<span>:00</span></div>
             <div class="clock-sub" id="clockSub"></div>
+            <button type="button" class="enc-reopen" id="encReopen" title="再看一次今天的鼓勵卡">💌 今天的鼓勵卡</button>
           </div>
           <div class="tool-body hidden" data-body="timer">
             <div class="big-clock" id="timerDisp">05:00</div>
@@ -452,6 +453,32 @@
   </div>
 </div>
 
+<!-- v1.23.0：💌 每日鼓勵卡（每天第一次打開時跳出；卡片先蓋著，點一下翻開） -->
+<div id="encOverlay" class="enc-overlay" style="display:none" role="dialog" aria-modal="true" aria-label="今天的鼓勵卡">
+  <div class="enc-stage">
+    <div class="enc-flip" id="encFlip" role="button" tabindex="0" aria-label="鼓勵卡，點一下翻開">
+      <div class="enc-face enc-back" id="encBack">
+        <div class="enc-deco" aria-hidden="true"><span>✦</span><span>♡</span><span>✧</span><span>♥</span><span>✦</span></div>
+        <div class="enc-back-pets"><span class="enc-pet" id="encBackPet" role="img" aria-label="班寵">🐕</span><img class="enc-zx" src="images/zhixin.webp" alt="知心"></div>
+        <div class="enc-back-title">💌 今天的鼓勵卡</div>
+        <div class="enc-back-hint">點一下翻開 ✨</div>
+      </div>
+      <div class="enc-face enc-front" id="encFront">
+        <div class="enc-deco" aria-hidden="true"><span>♡</span><span>✦</span><span>♥</span><span>✧</span><span>♡</span></div>
+        <div class="enc-front-head">💌 今天的鼓勵</div>
+        <blockquote class="enc-quote" id="encQuote"></blockquote>
+        <div class="enc-author" id="encAuthor"></div>
+        <div class="enc-front-pets"><span class="enc-pet" id="encFrontPet" role="img" aria-label="班寵">🐕</span><img class="enc-zx" src="images/zhixin.webp" alt="知心"></div>
+      </div>
+    </div>
+    <div class="enc-actions" id="encActions" style="display:none">
+      <button type="button" class="enc-btn" id="encAgain">🎲 再抽一張</button>
+      <button type="button" class="enc-btn enc-btn-main" id="encClose">關閉</button>
+    </div>
+    <div class="enc-tip" id="encTip">點卡片翻開・也可以按 Esc 關閉</div>
+  </div>
+</div>
+
 <!-- ===== 對話框 ===== -->
 <div id="modal" class="modal hidden">
   <div class="modal-card glass" id="modalCard"></div>
@@ -460,6 +487,6 @@
 
 <script src="js/species.js"></script>
 <script src="js/voiceFilter.js"></script>
-<script src="js/app.js?v=1.22.2"></script>
+<script src="js/app.js?v=1.23.0"></script>
 </body>
 </html>

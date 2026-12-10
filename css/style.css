@@ -1274,3 +1274,77 @@ body.exam-open .whl-dancer { visibility: hidden; }
 .att-tag.att-funeral, .att-seat.att-funeral { --att: #6ee7b7; }
 .att-tag.att-funeral { background: var(--att); color: #1d1d1d; }
 .att-seat.att-funeral { border-color: var(--att); }
+
+/* ---------- v1.23.0：💌 每日鼓勵卡 ----------
+ * 溫馨可愛的粉紫色系：卡片是淺粉→淺紫的漸層，字用深梅紫 #4a1942（對卡片最深的地方 #e6d2fb 對比約 9.7:1）。
+ * 卡片先蓋著（背面），點一下用 CSS 3D 翻開；系統設定「減少動態效果」時不翻轉動畫，直接換面。
+ * 大小跟著螢幕：寬 min(560px, 92vw)、高 min(640px, 84vh)，手機、平板、投影機高度都放得下。 */
+.enc-overlay { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(58, 22, 62, .55); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+.enc-stage { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 100%; max-height: 100%; }
+.enc-flip { position: relative; width: min(560px, 92vw); height: min(640px, 78vh); min-height: 380px; perspective: 1600px; cursor: pointer; outline: none; border-radius: 32px; -webkit-tap-highlight-color: transparent; }
+.enc-flip:focus-visible { box-shadow: 0 0 0 5px rgba(255, 214, 240, .9); }
+.enc-face { position: absolute; inset: 0; border-radius: 32px; padding: clamp(18px, 4vw, 36px); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; backface-visibility: hidden; -webkit-backface-visibility: hidden; transition: transform .75s cubic-bezier(.2, .8, .25, 1); overflow: hidden; border: 3px solid rgba(255, 255, 255, .85); box-shadow: 0 22px 60px rgba(90, 30, 90, .45), inset 0 0 0 8px rgba(255, 255, 255, .35); }
+.enc-back { transform: rotateY(0deg); background:
+  radial-gradient(circle at 18% 14%, rgba(255, 255, 255, .75), transparent 34%),
+  radial-gradient(circle at 84% 86%, rgba(255, 255, 255, .55), transparent 36%),
+  linear-gradient(150deg, #ffd6ec 0%, #f3c7f7 45%, #dcc4fb 100%); color: #4a1942; }
+.enc-front { transform: rotateY(180deg); background:
+  radial-gradient(circle at 85% 12%, rgba(255, 255, 255, .8), transparent 36%),
+  linear-gradient(160deg, #fff3fa 0%, #fbe8fb 50%, #efe3ff 100%); color: #4a1942; }
+.enc-overlay.flipped .enc-back { transform: rotateY(-180deg); }
+.enc-overlay.flipped .enc-front { transform: rotateY(0deg); }
+.enc-deco { position: absolute; top: 14px; left: 0; right: 0; display: flex; justify-content: space-around; padding: 0 26px; font-size: clamp(14px, 2.2vw, 22px); color: #c0559b; opacity: .8; pointer-events: none; }
+.enc-deco span:nth-child(even) { color: #8e5bd6; transform: translateY(8px); }
+.enc-back-pets, .enc-front-pets { display: flex; align-items: flex-end; justify-content: center; gap: clamp(10px, 3vw, 26px); }
+.enc-pet { font-size: clamp(52px, 11vw, 92px); line-height: 1; filter: drop-shadow(0 6px 8px rgba(120, 40, 110, .25)); }
+.enc-zx { height: clamp(80px, 17vw, 140px); width: auto; filter: drop-shadow(0 6px 10px rgba(120, 40, 110, .25)); }
+.enc-back-title { margin-top: clamp(14px, 3vh, 28px); font-size: clamp(28px, 5.6vw, 46px); font-weight: 900; letter-spacing: .06em; color: #5a1f52; text-shadow: 0 2px 0 rgba(255, 255, 255, .7); }
+.enc-back-hint { margin-top: 10px; font-size: clamp(17px, 3vw, 24px); font-weight: 700; color: #6b2a60; background: rgba(255, 255, 255, .6); border-radius: 99px; padding: 6px 20px; }
+.enc-front-head { font-size: clamp(16px, 2.6vw, 22px); font-weight: 800; color: #6d2d63; letter-spacing: .12em; margin-bottom: clamp(8px, 2vh, 18px); }
+.enc-quote { margin: 0; padding: 0; font-size: clamp(28px, 5.4vw, 46px); line-height: 1.5; font-weight: 900; color: #4a1942; letter-spacing: .04em; max-width: 100%; overflow-wrap: anywhere; text-wrap: balance; }
+.enc-quote.long { font-size: clamp(22px, 4.2vw, 36px); }
+.enc-author { margin-top: clamp(8px, 2vh, 16px); font-size: clamp(17px, 2.8vw, 24px); font-weight: 700; color: #6d2d63; }
+.enc-front-pets { margin-top: auto; padding-top: clamp(8px, 2vh, 16px); }
+.enc-front-pets .enc-pet { font-size: clamp(40px, 8vw, 66px); }
+.enc-front-pets .enc-zx { height: clamp(60px, 12vw, 100px); }
+.enc-actions { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
+.enc-btn { border: 2px solid rgba(255, 255, 255, .9); background: rgba(255, 255, 255, .88); color: #5a1f52; font-size: clamp(17px, 2.6vw, 22px); font-weight: 800; padding: 10px 26px; border-radius: 99px; cursor: pointer; box-shadow: 0 6px 18px rgba(90, 30, 90, .3); }
+.enc-btn:hover { background: #fff; }
+.enc-btn-main { background: linear-gradient(135deg, #a8327f, #6f3fb5); color: #fff; }
+.enc-btn-main:hover { filter: brightness(1.08); background: linear-gradient(135deg, #a8327f, #6f3fb5); }
+.enc-btn:focus-visible, .enc-reopen:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.enc-tip { color: #fff; font-size: 15px; font-weight: 700; text-shadow: 0 1px 4px rgba(60, 10, 60, .6); }
+@media (prefers-reduced-motion: reduce) {
+  .enc-face { transition: none; transform: none !important; }
+  .enc-front { display: none; }
+  .enc-overlay.flipped .enc-back { display: none; }
+  .enc-overlay.flipped .enc-front { display: flex; }
+}
+@media (max-height: 620px) {
+  .enc-flip { min-height: 300px; height: 72vh; }
+  .enc-zx { height: clamp(60px, 16vh, 110px); }
+  .enc-pet { font-size: clamp(40px, 12vh, 72px); }
+}
+@media (max-width: 480px) {
+  .enc-overlay { padding: 10px; }
+  .enc-face { border-radius: 24px; }
+  .enc-flip { border-radius: 24px; }
+}
+/* 中間「現在時間」下面的小按鈕 */
+.enc-reopen { display: inline-block; margin-top: 10px; border: 1px solid rgba(255, 190, 230, .55); background: rgba(214, 140, 214, .18); color: #ffd9f1; font-size: 14px; font-weight: 700; padding: 5px 14px; border-radius: 99px; cursor: pointer; }
+.enc-reopen:hover { background: rgba(214, 140, 214, .32); color: #fff; }
+/* 教師控制台 → 💌 鼓勵卡 */
+.enc-ct-top { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin: 6px 0 8px; }
+.enc-today { margin: 4px 0 10px; }
+.enc-ct-edit textarea, .enc-ct-edit input[type="text"] { display: block; width: 100%; margin-top: 6px; background: rgba(0, 0, 0, .35); color: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; }
+.enc-ct-edit textarea::placeholder, .enc-ct-edit input::placeholder { color: rgba(255, 255, 255, .6); }
+.enc-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.enc-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 12px; background: rgba(255, 255, 255, .06); border: 1px solid var(--line); }
+.enc-row.off { opacity: .6; }
+.enc-row-text { min-width: 0; }
+.enc-row-text b { display: block; font-weight: 700; }
+.enc-row-text small { color: var(--muted); }
+.enc-row-btns { display: flex; gap: 6px; flex-shrink: 0; }
+.enc-tag { display: inline-block; padding: 0 7px; border-radius: 99px; font-size: 12px; background: rgba(255, 255, 255, .14); }
+.enc-tag.mine { background: rgba(231, 127, 192, .3); }
+.enc-tag.recent { background: rgba(168, 111, 224, .3); }
