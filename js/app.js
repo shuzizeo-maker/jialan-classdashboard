@@ -1055,6 +1055,16 @@ function hoCheckBtn(dk, key, label) {
   const on = hoChecked(dk, key);
   return `<button type="button" class="ho-check${on ? ' on' : ''}" data-ho-check="${esc(key)}" aria-pressed="${on}" title="${on ? '已完成（再按一次改回未完成）' : '做完了就按一下'}">${on ? '☑' : '☐'}<span class="ho-sr">${esc(label)}</span></button>`;
 }
+// 交接事項裡的值日生（公開畫面，跟首頁一樣依設定顯示座號或姓名）
+function hoDutySection(dk, plan) {
+  const r = plan && dutyDayText(dk, plan); if (!r) return '';
+  const note = dk > dateKey() ? '預測：依現在的點名排的，到時候有人缺席會自動換人' : dk === dateKey() ? '依今天的點名排的，有人缺席會自動換人' : '';
+  return `<section class="ho-sec ho-dutyst"><h4>🧹 值日生${r.week ? ' <small>（本週輪值，缺席的那天由別人代班）</small>' : ''}</h4><div class="ho-dutyline">${esc(r.text)}</div>${note ? `<p class="ho-duty-note">${note}</p>` : ''}</section>`;
+}
+function hopDutyLine(dk, plan) {
+  const r = plan && dutyDayText(dk, plan); if (!r) return '';
+  return `<p class="hop-duty"><b>🧹 值日生：${esc(r.text)}</b>${r.predicted ? '<small>（預測，有人缺席時會自動換人）</small>' : ''}</p>`;
+}
 function renderHandoffView() {
   const box = $('#hoBody'); if (!box) return;
   const h = hoState(), days = hoViewDays(), dk = hoView.dk;
@@ -1069,9 +1079,11 @@ function renderHandoffView() {
     const duties = hoDutiesFor(dk);
     const dayMsgs = h.msgs.filter(m => m.d === dk);
     const done = duties.filter(d => hoChecked(dk, d.id)).length;
+    const dplan = dutyState().on ? dutyPlan({ until: days[days.length - 1] }) : null;
     main = `
       <h3 class="ho-daytitle">📅 ${esc(dk.slice(0, 4))} 年 ${esc(hoDateText(dk))}${dk === dateKey() ? ' <span class="ho-today">今天</span>' : ''}</h3>
       ${school ? '' : `<p class="ho-empty">這一天不是上課日${info && info.name ? `（${esc(info.name)}）` : ''}。</p>`}
+      ${school ? hoDutySection(dk, dplan) : ''}
       ${school ? `<section class="ho-sec"><h4>📚 今天的課</h4>
         ${pers.length ? `<div class="ho-periods">${pers.map(p => {
           const note = hoPNote(dk, p.key);
@@ -1132,9 +1144,11 @@ function hoPrintHTML() {
   const h = hoState(), days = hoDays(h);
   const clsName = state.settings.className || '';
   const dutiesAll = h.duties;
+  const dplan = days.length && dutyState().on ? dutyPlan({ until: days[days.length - 1] }) : null;
   const sec = dk => {
     const pers = hoPeriods(dk), duties = hoDutiesFor(dk), msgs = h.msgs.filter(m => m.d === dk);
     return `<section class="hop-day"><h2>${esc(dk.slice(0, 4))} 年 ${esc(hoDateText(dk))}</h2>
+      ${hopDutyLine(dk, dplan)}
       <table class="hop-table"><thead><tr><th style="width:7%">完成</th><th style="width:14%">節次</th><th style="width:15%">時間</th><th style="width:16%">科目</th><th>進度／要做的事</th></tr></thead><tbody>
       ${pers.length ? pers.map(p => `<tr><td class="hop-c">${hoChecked(dk, p.key) ? '☑' : '☐'}</td><td>${esc(p.name)}</td><td>${esc(p.start)}${p.end ? '–' + esc(p.end) : ''}</td><td>${esc(p.subject)}${p.cls ? `<br><small>${esc(p.cls)}</small>` : ''}</td><td>${esc(hoPNote(dk, p.key)).replace(/\n/g, '<br>')}</td></tr>`).join('') : '<tr><td colspan="5">（沒有排課）</td></tr>'}
       </tbody></table>
@@ -1311,6 +1325,359 @@ function openSubConsole() {
 })();
 
 
+/* ---------------- 🧹 值日生（v1.25.0） ----------------
+ * 依座號順序自動輪流（只算名單上的座號，空號跳過，輪到最後一號再回到最前面）。每班各自一份（state.duty，在 CLASS_KEYS 裡）。
+ * 單位：每天（上課日；放假、假日、學校行事曆的非上課日不算）或每週（一個上課週，從星期一算起，補課的星期六算在那一週）。
+ * 人數 count 由老師設定（1～6）；顯示座號或姓名（預設座號，因為首頁畫面是公開的）。
+ *
+ * 缺席：輪到的同學那天缺席（病假、事假、公假、喪假、曠課；遲到算有到），自動讓下一位有到的同學頂上；
+ *   缺席的同學記進「補輪名單」，回來後的下一個單位最先輪到他（補輪）。
+ *   每週模式：輪到的同學只有「整週的上課日都缺席」才算沒輪到（記進補輪名單，整週由下一位頂上）；
+ *   只缺幾天的，那幾天由輪值順序往後的下一位有到的同學代班，缺席的同學其他天照常值日，不用補輪。
+ * 穩定：過去的單位在「結束之後」鎖進 state.duty.log（日期＋當時的名單），之後補登點名、改名單都不會讓歷史改變；
+ *   今天（本週）還沒結束，值日生跟著點名即時變。輪值狀態只有 cursor（最後輪到的座號）、owed（補輪名單）、live（還沒鎖的第一個單位）。
+ *   未來的日期是依「現在的點名」預測的，有人缺席時會自動換人。
+ * 老師臨時換人：overrides[單位或 'd:日期'] = { seats, owe }；被換下的同學預設之後補輪（owe）。
+ *   被調上來的同學（不是原本輪到的人）算這一輪已經值過日，下次輪到他時跳過一次（ahead）。
+ */
+const DUTY_MAX_COUNT = 6;
+const DUTY_KEEP_DAYS = 200;
+const DUTY_DK = /^\d{4}-\d{2}-\d{2}$/;
+const DUTY_TAG = { owed: '補輪', cover: '遞補', manual: '調換' };
+function dutyDefault() { return { on: true, count: 1, period: 'day', showNames: false, marquee: true, cursor: 0, owed: [], ahead: [], live: '', log: {}, overrides: {} }; }
+// 設定留著、輪值狀態清掉（新學年用）
+function dutyFresh(old) {
+  const o = dutyDefault();
+  if (old && typeof old === 'object') { const n = normalizeDuty(old); ['on', 'count', 'period', 'showNames', 'marquee'].forEach(k => { o[k] = n[k]; }); }
+  return o;
+}
+function normalizeDuty(d) {
+  const o = dutyDefault();
+  if (!d || typeof d !== 'object') return o;
+  const ints = a => [...new Set((Array.isArray(a) ? a : []).map(Number).filter(n => Number.isInteger(n) && n >= 1 && n <= 999))];
+  o.on = d.on !== false;
+  { const c = Math.floor(Number(d.count)); o.count = Number.isFinite(c) ? Math.max(1, Math.min(DUTY_MAX_COUNT, c)) : 1; }
+  o.period = d.period === 'week' ? 'week' : 'day';
+  o.showNames = !!d.showNames;
+  o.marquee = d.marquee !== false;
+  { const c = Math.floor(Number(d.cursor)); o.cursor = Number.isFinite(c) && c > 0 ? Math.min(c, 999) : 0; }
+  o.owed = ints(d.owed);
+  o.ahead = ints(d.ahead);
+  o.live = DUTY_DK.test(d.live) ? d.live : '';
+  const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  Object.entries(obj(d.log)).forEach(([u, e]) => {
+    if (!DUTY_DK.test(u) || !e || typeof e !== 'object') return;
+    const days = {}, dtags = {};
+    Object.entries(obj(e.days)).forEach(([dk, seats]) => {
+      if (!DUTY_DK.test(dk)) return; days[dk] = ints(seats);
+      const t = {}; Object.entries(obj(obj(e.dtags)[dk])).forEach(([s, v]) => { if (DUTY_TAG[v] && +s >= 1) t[+s] = v; }); dtags[dk] = t;
+    });
+    const tags = {}; Object.entries(obj(e.tags)).forEach(([s, v]) => { if (DUTY_TAG[v] && +s >= 1) tags[+s] = v; });
+    o.log[u] = { p: e.p === 'week' ? 'week' : 'day', seats: ints(e.seats), auto: ints(e.auto), swapped: ints(e.swapped), tags, days, dtags, by: e.by === 'manual' ? 'manual' : 'auto' };
+  });
+  Object.entries(obj(d.overrides)).forEach(([k, v]) => {
+    if (!/^(d:)?\d{4}-\d{2}-\d{2}$/.test(k) || !v || typeof v !== 'object') return;
+    o.overrides[k] = { seats: ints(v.seats), owe: v.owe !== false };
+  });
+  return o;
+}
+// 目前班級的值日生（同一個物件，編輯時不會變成複本）
+function dutyState() {
+  if (!state.duty || typeof state.duty !== 'object' || !state.duty._ok) state.duty = { ...normalizeDuty(state.duty), _ok: true };
+  return state.duty;
+}
+const dutyMonday = dk => dkAdd(dk, -((dkWd(dk) + 6) % 7));
+const dutyUnitOf = (dk, period) => period === 'week' ? dutyMonday(dk) : dk;
+function dutyUnitDays(u, period) {
+  if (period === 'week') { const out = []; for (let i = 0; i < 7; i++) { const x = dkAdd(u, i); if (isSchoolDay(x)) out.push(x); } return out; }
+  return isSchoolDay(u) ? [u] : [];
+}
+function dutyNextUnit(u, period) {
+  const step = period === 'week' ? 7 : 1; let k = u;
+  for (let i = 0; i < 420; i++) { k = dkAdd(k, step); if (dutyUnitDays(k, period).length) return k; }
+  return '';
+}
+// 第一個「最後一個上課日 ≥ dk」的單位（今天或之後還沒結束的單位）
+function dutyFirstUnitFrom(dk, period) {
+  let u = dutyUnitOf(dk, period);
+  for (let i = 0; i < 420; i++) {
+    const days = dutyUnitDays(u, period);
+    if (days.length && days[days.length - 1] >= dk) return u;
+    u = dkAdd(u, period === 'week' ? 7 : 1);
+  }
+  return '';
+}
+// 把「已經結束」的單位鎖進紀錄，輪值狀態往前推；回傳目前班級的 duty
+function dutyEnsure(today = dateKey()) {
+  const d = dutyState();
+  if (!d.on) return d;
+  let changed = false;
+  if (!d.live || !DUTY_DK.test(d.live)) { d.live = dutyFirstUnitFrom(today, d.period); return d; }
+  for (let g = 0; g < 420 && d.live; g++) {
+    const days = dutyUnitDays(d.live, d.period);
+    if (!days.length) { d.live = dutyNextUnit(d.live, d.period); changed = true; continue; }
+    if (days[days.length - 1] >= today) break;
+    const sim = { cursor: d.cursor, owed: d.owed.slice(), ahead: d.ahead.slice() };
+    const e = dutyStep(sim, d.live, d); e.p = d.period;
+    d.log[d.live] = e; d.cursor = sim.cursor; d.owed = sim.owed; d.ahead = sim.ahead;
+    delete d.overrides[d.live]; days.forEach(x => { delete d.overrides['d:' + x]; });
+    d.live = dutyNextUnit(d.live, d.period); changed = true;
+  }
+  const cut = dkAdd(today, -DUTY_KEEP_DAYS);
+  Object.keys(d.log).forEach(u => { if (u < cut) { delete d.log[u]; changed = true; } });
+  Object.keys(d.overrides).forEach(k => { const stale = d.live && k.replace(/^d:/, '') < d.live; if (stale) { delete d.overrides[k]; changed = true; } });
+  if (changed) save();
+  return d;
+}
+// 算一個單位：回傳 { seats, auto, swapped, tags, days:{日期:[座號]}, dtags, by }，並更新 sim（cursor、owed）
+function dutyStep(sim, unit, d) {
+  const L = activeSeats(), N = d.count, week = d.period === 'week';
+  const days = dutyUnitDays(unit, d.period);
+  const abs = {}, absOn = dk => abs[dk] || (abs[dk] = new Set(absentSeats(state, dk, L)));
+  const entry = { seats: [], auto: [], swapped: [], tags: {}, days: {}, dtags: {}, by: 'auto' };
+  sim.owed = sim.owed.filter(s => L.includes(s));
+  sim.ahead = (sim.ahead || []).filter(s => L.includes(s));
+  if (!L.length || !days.length) { days.forEach(dk => { entry.days[dk] = []; entry.dtags[dk] = {}; }); return entry; }
+  const gone = week ? (s => days.every(dk => absOn(dk).has(s))) : (s => absOn(days[0]).has(s));
+  const nextAfter = c => { const x = L.find(s => s > c); return x === undefined ? L[0] : x; };
+  const auto = [], tags = {}, rot = []; let skipped = 0;
+  for (const s of sim.owed.slice()) {
+    if (auto.length >= N) break;
+    if (!gone(s)) { auto.push(s); tags[s] = 'owed'; sim.owed = sim.owed.filter(x => x !== s); }
+  }
+  for (let g = L.length * 2; auto.length < N && g > 0; g--) {
+    const s = nextAfter(sim.cursor); sim.cursor = s;
+    if (auto.includes(s)) continue;
+    if (sim.ahead.includes(s)) { sim.ahead = sim.ahead.filter(x => x !== s); continue; }   // 之前被老師調上來值過日了，這一輪不再輪他
+    if (gone(s)) { if (!sim.owed.includes(s)) sim.owed.push(s); skipped++; continue; }
+    auto.push(s); rot.push(s); sim.owed = sim.owed.filter(x => x !== s);
+  }
+  rot.slice(Math.max(0, rot.length - skipped)).forEach(s => { tags[s] = 'cover'; });   // 缺席的人數 = 遞補的人數（排在後面的那幾位）
+  let final = auto.slice();
+  const ov = d.overrides[unit];
+  if (ov && Array.isArray(ov.seats)) {
+    final = [...new Set(ov.seats)].filter(s => L.includes(s));
+    entry.by = 'manual';
+    entry.swapped = auto.filter(s => !final.includes(s));
+    entry.swapped.forEach(s => { delete tags[s]; });
+    final.forEach(s => { if (!auto.includes(s)) { tags[s] = 'manual'; sim.owed = sim.owed.filter(x => x !== s); if (!sim.ahead.includes(s)) sim.ahead.push(s); } });
+    if (ov.owe !== false) entry.swapped.forEach(s => { if (!sim.owed.includes(s)) sim.owed.push(s); });
+  }
+  entry.seats = final; entry.auto = auto; entry.tags = tags;
+  if (!week) { days.forEach(dk => { entry.days[dk] = final.slice(); entry.dtags[dk] = { ...tags }; }); return entry; }
+  const idx = L.findIndex(s => s > sim.cursor), st = idx < 0 ? 0 : idx, R = [...L.slice(st), ...L.slice(0, st)];
+  days.forEach(dk => {
+    const ab = absOn(dk), dt = {}; let cur = [];
+    if (ov && Array.isArray(ov.seats)) { cur = final.slice(); final.forEach(s => { if (tags[s]) dt[s] = tags[s]; }); }
+    else {
+      let need = 0;
+      final.forEach(p => { if (ab.has(p)) need++; else { cur.push(p); if (tags[p]) dt[p] = tags[p]; } });
+      for (const s of R) { if (need <= 0) break; if (final.includes(s) || cur.includes(s) || ab.has(s)) continue; cur.push(s); dt[s] = 'cover'; need--; }
+    }
+    const dov = d.overrides['d:' + dk];
+    if (dov && Array.isArray(dov.seats)) { cur = [...new Set(dov.seats)].filter(s => L.includes(s)); Object.keys(dt).forEach(k => { delete dt[k]; }); cur.forEach(s => { dt[s] = 'manual'; }); }
+    entry.days[dk] = cur; entry.dtags[dk] = dt;
+  });
+  return entry;
+}
+// 排出每一天的值日生：過去的來自紀錄（不會變），今天之後依現在的點名即時算（未來是預測）
+// opt.until：算到包含這一天的單位；opt.maxUnits：最多算幾個單位
+function dutyPlan(opt = {}) {
+  const today = opt.today || dateKey(), d = dutyEnsure(today);
+  const byDay = {}, units = [];
+  Object.keys(d.log).sort().forEach(u => {
+    const e = d.log[u];
+    Object.keys(e.days || {}).forEach(dk => { byDay[dk] = { seats: e.days[dk], tags: (e.dtags && e.dtags[dk]) || {}, week: e.p === 'week' ? e.seats : null, wtags: e.tags || {}, locked: true, unit: u, by: e.by }; });
+  });
+  if (!d.on) return { d, byDay, units, owed: d.owed.slice(), cursor: d.cursor };
+  const sim = { cursor: d.cursor, owed: d.owed.slice(), ahead: d.ahead.slice() };
+  let u = d.live; const max = opt.maxUnits || 200;
+  for (let n = 0; u && n < max; n++) {
+    const days = dutyUnitDays(u, d.period);
+    const e = dutyStep(sim, u, d); e.p = d.period;
+    days.forEach(dk => { if (byDay[dk] && byDay[dk].locked) return; byDay[dk] = { seats: e.days[dk] || [], tags: e.dtags[dk] || {}, week: d.period === 'week' ? e.seats : null, wtags: e.tags, locked: false, unit: u, by: e.by }; });
+    units.push({ unit: u, days, entry: e, live: u === d.live, owedAfter: sim.owed.slice() });
+    if (opt.until && days.length && days[days.length - 1] >= opt.until) break;
+    u = dutyNextUnit(u, d.period);
+  }
+  return { d, byDay, units, owed: sim.owed, cursor: sim.cursor };
+}
+function dutySeatLabel(s, names) { const nm = names ? String(nameOf(s) || '').trim() : ''; return `${pad(s)}號${nm ? ' ' + nm : ''}`; }
+function dutySeatsText(seats, tags, names) { return (seats || []).map(s => dutySeatLabel(s, names) + (tags && tags[s] ? `（${DUTY_TAG[tags[s]]}）` : '')).join('、'); }
+// 今天的值日生（不是上課日、沒開啟、還沒設定就是 null）
+function dutyTodayInfo(today = dateKey()) {
+  if (!state.settings.setupDone) return null;
+  const d = dutyState();
+  if (!d.on || !activeSeats().length || !isSchoolDay(today)) return null;
+  const e = dutyPlan({ today, until: today, maxUnits: 3 }).byDay[today];
+  return e || null;
+}
+function dutyChipText(info) {
+  const d = dutyState(), nm = d.showNames;
+  if (!info) return '';
+  if (d.period === 'week') {
+    const w = info.week || info.seats;
+    let t = `🧹 本週值日生：${w.length ? dutySeatsText(w, info.wtags, nm) : '—'}`;
+    const same = w.length === info.seats.length && w.every(s => info.seats.includes(s));
+    if (!same) t += `（今日：${info.seats.length ? dutySeatsText(info.seats, info.tags, nm) : '無'}）`;
+    return t;
+  }
+  return `🧹 今日值日生：${info.seats.length ? dutySeatsText(info.seats, info.tags, nm) : '—'}`;
+}
+let dutyLastKey = '';
+function dutyRenderChip() {
+  const el = $('#dutyChip'); if (!el) return '';
+  const info = dutyTodayInfo(), t = dutyChipText(info);
+  el.style.display = t ? '' : 'none';
+  if (el.textContent !== t) el.textContent = t;
+  el.classList.toggle('long', t.length > 22);
+  el.title = t ? (dutyState().showNames ? '值日生（目前顯示姓名）' : '值日生（只顯示座號；老師可以在教師控制台 → 🧹 值日生 改成顯示姓名）') : '';
+  return t;
+}
+function dutyAnnPart() {
+  const d = dutyState(); if (!d.on || d.marquee === false) return '';
+  return dutyChipText(dutyTodayInfo());
+}
+// 每秒檢查：換日、點名改變時，首頁和跑馬燈要跟著更新
+function dutyTickCheck() {
+  let key = '';
+  try { key = dutyChipText(dutyTodayInfo()); } catch (e) { key = ''; }
+  const k = dateKey() + '|' + key + '|' + dutyState().marquee + '|' + dutyState().on;
+  if (k !== dutyLastKey) { dutyLastKey = k; try { dutyRenderChip(); renderHeader(); } catch (e) {} }
+}
+// 某一天的值日生文字（交接事項用）；回傳 { text, predicted }
+function dutyDayText(dk, plan) {
+  const d = dutyState(); if (!d.on) return null;
+  const e = plan.byDay[dk]; if (!e) return null;
+  const today = dateKey();
+  return { text: e.seats.length ? dutySeatsText(e.seats, e.tags, d.showNames) : '—', predicted: dk > today, week: d.period === 'week' };
+}
+// 設定
+function dutySet(patch) {
+  const d = dutyState();
+  const was = { on: d.on, period: d.period };
+  if ('count' in patch) d.count = Math.max(1, Math.min(DUTY_MAX_COUNT, Math.floor(+patch.count) || 1));
+  if ('period' in patch) d.period = patch.period === 'week' ? 'week' : 'day';
+  if ('on' in patch) d.on = !!patch.on;
+  if ('showNames' in patch) d.showNames = !!patch.showNames;
+  if ('marquee' in patch) d.marquee = !!patch.marquee;
+  if (d.period !== was.period) { dutyEnsure(); d.live = ''; d.overrides = {}; }   // 換單位：從現在這個單位重新開始，輪到哪一號、補輪名單都保留
+  if (d.on && !was.on) d.live = '';
+  save(); dutyEnsure(); renderHeader(); dutyRenderChip();
+  return d;
+}
+// 從幾號開始（今天／這一期的值日生就是這一號；補輪名單清空）
+function dutyStart(n) {
+  const d = dutyState(); n = Math.floor(+n);
+  if (!(n >= 1 && n <= (Number(state.settings.maxSeat) || 0))) return false;
+  dutyEnsure();
+  d.cursor = n - 1; d.owed = []; d.ahead = [];
+  if (d.live) { delete d.overrides[d.live]; dutyUnitDays(d.live, d.period).forEach(x => { delete d.overrides['d:' + x]; }); }
+  save(); renderHeader(); dutyRenderChip();
+  return true;
+}
+function dutySetOverride(key, seats, owe) {
+  const d = dutyState();
+  d.overrides[key] = { seats: [...new Set(seats.map(Number))].filter(n => n >= 1), owe: owe !== false };
+  save(); renderHeader(); dutyRenderChip();
+}
+function dutyClearOverride(key) { delete dutyState().overrides[key]; save(); renderHeader(); dutyRenderChip(); }
+function dutyOwedSet(seats) { dutyState().owed = [...new Set(seats.map(Number))].filter(n => n >= 1); save(); }
+
+/* ---- 教師控制台 → 🧹 值日生 ---- */
+let dutyCt = { unit: '', day: '' };
+const dutyMD = dk => `${+dk.slice(5, 7)}/${+dk.slice(8, 10)}`;
+function dutyUnitLabel(u, days, period) {
+  if (period === 'week') return days.length ? `${dutyMD(days[0])}～${dutyMD(days[days.length - 1])}（${days.length} 天）` : dutyMD(u);
+  return hoDateText(u);
+}
+function ctDuty(el) {
+  const d = dutyEnsure(), seats = activeSeats(), today = dateKey(), week = d.period === 'week';
+  const plan = dutyPlan({ maxUnits: 10 });
+  const unitName = week ? '本週' : '今天';
+  const label = (s, tags) => dutySeatsText([s], tags, true);
+  const seatOpts = sel => seats.map(s => `<option value="${s}"${s === sel ? ' selected' : ''}>${pad(s)}號${nameOf(s) ? ' ' + esc(nameOf(s)) : ''}</option>`).join('');
+  const liveU = plan.units[0];
+  if (!plan.units.some(u => u.unit === dutyCt.unit)) dutyCt.unit = liveU ? liveU.unit : '';
+  const selU = plan.units.find(u => u.unit === dutyCt.unit);
+  if (!selU || !week || !selU.days.includes(dutyCt.day)) dutyCt.day = '';
+  const ovKey = dutyCt.day ? 'd:' + dutyCt.day : dutyCt.unit;
+  const ov = d.overrides[ovKey];
+  const curSeats = selU ? (dutyCt.day ? (plan.byDay[dutyCt.day] || { seats: [] }).seats : selU.entry.seats) : [];
+  const rows = plan.units.map(u => {
+    const e = u.entry, extra = [];
+    if (e.by === 'manual') extra.push('✋ 老師臨時換人' + (e.swapped.length ? `（換下 ${dutySeatsText(e.swapped, null, true)}${(d.overrides[u.unit] || {}).owe !== false ? '，之後補輪' : ''}）` : ''));
+    if (week) u.days.forEach(dk => { const x = e.days[dk] || []; if (x.join() !== e.seats.join()) extra.push(`${dutyMD(dk)}：${x.length ? dutySeatsText(x, e.dtags[dk], true) : '無人'}`); });
+    return `<tr class="${u.live ? 'duty-live' : ''}"><td>${esc(dutyUnitLabel(u.unit, u.days, d.period))}${u.live && u.days.includes(today) ? ' <b class="duty-now">' + unitName + '</b>' : ''}</td><td>${e.seats.length ? esc(dutySeatsText(e.seats, e.tags, true)) : '—'}</td><td class="duty-note">${extra.map(esc).join('<br>') || ''}</td></tr>`;
+  }).join('');
+  const past = Object.keys(d.log).sort().reverse().slice(0, 8).map(u => {
+    const e = d.log[u], days = Object.keys(e.days).sort();
+    return `<tr><td>${esc(dutyUnitLabel(u, days, e.p))}</td><td>${e.seats.length ? esc(dutySeatsText(e.seats, e.tags, true)) : '—'}</td><td class="duty-note">${e.by === 'manual' ? '✋ 老師換過人' : ''}</td></tr>`;
+  }).join('');
+  const ovList = Object.keys(d.overrides).sort().map(k => {
+    const o = d.overrides[k], isDay = k.startsWith('d:'), dk = isDay ? k.slice(2) : k;
+    return `<span class="duty-chip">${isDay ? hoDateText(dk) : (week ? dutyMD(dk) + ' 那一週' : hoDateText(dk))}：${esc(o.seats.length ? o.seats.map(x => dutySeatLabel(x, true)).join('、') : '無人')}${!isDay && o.owe !== false ? '（被換下的補輪）' : ''} <button type="button" data-duty-ovdel="${esc(k)}" title="取消這次換人" aria-label="取消這次換人">✕</button></span>`;
+  }).join('');
+  const nextSeat = liveU ? liveU.entry.seats[0] : null;
+  el.innerHTML = `
+    <p class="sub">每天（或每週）自動輪一位值日生：照座號順序輪，空號跳過，輪到最後一號再回到 01 號。首頁「現在時間」下面和跑馬燈都會顯示，代課老師的交接事項裡也看得到。</p>
+    <div class="duty-set">
+      <label class="check"><input type="checkbox" id="dutyOn"${d.on ? ' checked' : ''}> 開啟值日生</label>
+      <label class="field"><span>每次幾位值日生</span><select id="dutyCount">${[1, 2, 3, 4, 5, 6].map(n => `<option value="${n}"${d.count === n ? ' selected' : ''}>${n} 位</option>`).join('')}</select></label>
+      <label class="field"><span>輪替單位</span><select id="dutyPeriod"><option value="day"${!week ? ' selected' : ''}>每天輪一次（上課日）</option><option value="week"${week ? ' selected' : ''}>每週輪一次（一個上課週）</option></select></label>
+      <label class="field"><span>首頁怎麼顯示</span><select id="dutyNames"><option value="0"${!d.showNames ? ' selected' : ''}>只顯示座號（預設）</option><option value="1"${d.showNames ? ' selected' : ''}>顯示座號＋姓名</option></select></label>
+      <label class="check"><input type="checkbox" id="dutyMarquee"${d.marquee !== false ? ' checked' : ''}> 跑馬燈也顯示值日生</label>
+    </div>
+    <p class="sub duty-warn">⚠️ 首頁是公開的畫面，全班（和來訪的人）都看得到，所以預設只顯示座號；改成顯示姓名前請想一想。這個設定也同時影響跑馬燈和代課交接事項。</p>
+    ${!seats.length ? '<p class="sub">還沒有座號名單，請先到「座號與名單」設定。</p>' : ''}
+    <h4 class="ho-h4">📆 排班預覽（未來的日子依現在的點名預測，有人缺席就會自動換人）</h4>
+    <div class="duty-tablewrap"><table class="duty-table"><thead><tr><th>${week ? '週次（上課日）' : '日期'}</th><th>值日生</th><th>備註</th></tr></thead><tbody>${rows || '<tr><td colspan="3">（沒有可排的上課日）</td></tr>'}</tbody></table></div>
+    ${past ? `<details class="duty-past"><summary>過去的紀錄（已經鎖定，不會再變）</summary><div class="duty-tablewrap"><table class="duty-table"><tbody>${past}</tbody></table></div></details>` : ''}
+    <h4 class="ho-h4">✋ 臨時換人</h4>
+    <div class="duty-ov">
+      <label class="field"><span>要換哪一${week ? '週' : '天'}</span><select id="dutyOvUnit">${plan.units.map(u => `<option value="${u.unit}"${u.unit === dutyCt.unit ? ' selected' : ''}>${esc(dutyUnitLabel(u.unit, u.days, d.period))}</option>`).join('')}</select></label>
+      ${week && selU ? `<label class="field"><span>換整週，或只換某一天</span><select id="dutyOvDay"><option value="">整週</option>${selU.days.map(x => `<option value="${x}"${x === dutyCt.day ? ' selected' : ''}>只換 ${esc(hoDateText(x))}</option>`).join('')}</select></label>` : ''}
+      ${Array.from({ length: d.count }, (_, i) => `<label class="field"><span>換成（第 ${i + 1} 位）</span><select data-duty-ovseat="${i}"><option value="">（不指定）</option>${seatOpts(curSeats[i])}</select></label>`).join('')}
+    </div>
+    <label class="check"><input type="checkbox" id="dutyOvOwe"${!ov || ov.owe !== false ? ' checked' : ''}${dutyCt.day ? ' disabled' : ''}> 被換下的同學之後補輪${dutyCt.day ? '（只換某一天時不用補輪）' : ''}</label>
+    <div class="ho-ct-btns"><button type="button" class="primary" id="dutyOvApply">套用換人</button>${ov ? '<button type="button" class="btn" id="dutyOvCancel">取消這次換人</button>' : ''}</div>
+    <div class="err" id="dutyOvErr"></div>
+    ${ovList ? `<p class="sub">目前的臨時換人：</p><div class="duty-chips">${ovList}</div>` : ''}
+    <h4 class="ho-h4">🔢 從幾號開始</h4>
+    <p class="sub">${nextSeat ? `${unitName}輪到：<b>${esc(dutySeatLabel(nextSeat, true))}</b>。` : ''}輸入座號，${unitName}的值日生就會從那一號開始（之後照座號往下輪），補輪名單會清空。</p>
+    <div class="duty-start"><input type="number" id="dutyStartN" min="1" max="${Number(state.settings.maxSeat) || 1}" value="${nextSeat || 1}"><button type="button" class="btn" id="dutyStartGo">設定從這一號開始</button></div>
+    <h4 class="ho-h4">🔁 補輪名單</h4>
+    <p class="sub">缺席而沒輪到的同學會記在這裡，回來後的下一次最先輪到他。</p>
+    ${liveU && liveU.owedAfter.some(x => !d.owed.includes(x)) ? `<p class="sub">${unitName}缺席被跳過的：<b>${esc(liveU.owedAfter.filter(x => !d.owed.includes(x)).map(x => dutySeatLabel(x, true)).join('、'))}</b>（${unitName}結束後會自動記進補輪名單）</p>` : ''}
+    <div class="duty-chips">${d.owed.length ? d.owed.map(s => `<span class="duty-chip">${esc(dutySeatLabel(s, true))} <button type="button" data-duty-owedel="${s}" aria-label="從補輪名單移除">✕</button></span>`).join('') : '<span class="sub">（目前沒有人欠一次）</span>'}</div>
+    <div class="duty-start"><select id="dutyOwedAdd">${seatOpts()}</select><button type="button" class="btn" id="dutyOwedAddGo">加進補輪名單</button></div>`;
+  const rerender = () => { renderHeader(); if ($('#ctBody')) ctDuty($('#ctBody')); };
+  $('#dutyOn').onchange = e => { dutySet({ on: e.target.checked }); rerender(); };
+  $('#dutyCount').onchange = e => { dutySet({ count: e.target.value }); rerender(); };
+  $('#dutyPeriod').onchange = e => { dutySet({ period: e.target.value }); dutyCt = { unit: '', day: '' }; rerender(); toast('已改成' + (e.target.value === 'week' ? '每週' : '每天') + '輪替，從現在這一期重新開始'); };
+  $('#dutyNames').onchange = e => { dutySet({ showNames: e.target.value === '1' }); rerender(); };
+  $('#dutyMarquee').onchange = e => { dutySet({ marquee: e.target.checked }); rerender(); };
+  $('#dutyOvUnit').onchange = e => { dutyCt.unit = e.target.value; dutyCt.day = ''; ctDuty(el); };
+  const dsel = $('#dutyOvDay'); if (dsel) dsel.onchange = () => { dutyCt.day = dsel.value; ctDuty(el); };
+  $('#dutyOvApply').onclick = () => {
+    const picked = $$('[data-duty-ovseat]').map(x => Number(x.value)).filter(Boolean);
+    if (new Set(picked).size !== picked.length) { $('#dutyOvErr').textContent = '同一位同學不能選兩次'; return; }
+    if (!dutyCt.unit) { $('#dutyOvErr').textContent = '沒有可以換的日子'; return; }
+    dutySetOverride(ovKey, picked, dutyCt.day ? true : $('#dutyOvOwe').checked);
+    toast('✅ 已套用臨時換人'); ctDuty(el);
+  };
+  const oc = $('#dutyOvCancel'); if (oc) oc.onclick = () => { dutyClearOverride(ovKey); toast('已取消這次換人'); ctDuty(el); };
+  $$('[data-duty-ovdel]').forEach(b => b.onclick = () => { dutyClearOverride(b.dataset.dutyOvdel); ctDuty(el); });
+  $('#dutyStartGo').onclick = async () => {
+    const n = Number($('#dutyStartN').value);
+    if (!(n >= 1 && n <= (Number(state.settings.maxSeat) || 0))) { toast('請輸入有效的座號'); return; }
+    if (d.owed.length && !(await askConfirm('從這一號重新開始，補輪名單會清空，確定嗎？', '確定'))) return;
+    dutyStart(n); toast(`✅ ${unitName}的值日生從 ${pad(n)} 號開始`); ctDuty(el);
+  };
+  $$('[data-duty-owedel]').forEach(b => b.onclick = () => { dutyOwedSet(d.owed.filter(x => x !== Number(b.dataset.dutyOwedel))); renderHeader(); ctDuty(el); });
+  $('#dutyOwedAddGo').onclick = () => { const s = Number($('#dutyOwedAdd').value); if (s) { dutyOwedSet([...d.owed, s]); renderHeader(); ctDuty(el); } };
+}
+
 function normalizeState(s) {
   {
     const d = defaults();
@@ -1324,6 +1691,7 @@ function normalizeState(s) {
     merged.attendance = normalizeAttendance(merged.attendance);
     merged.encourage = normalizeEncourage(merged.encourage);   // v1.23.0 💌 每日鼓勵卡（全校共用）
     merged.handoff = { ...normalizeHandoff(merged.handoff), _ok: true };   // v1.24.0 📋 交接事項（每班各自）
+    merged.duty = { ...normalizeDuty(merged.duty), _ok: true };   // v1.25.0 🧹 值日生（每班各自）
     if (!parseExamUrl(merged.settings.examUrl).ok) merged.settings.examUrl = d.settings.examUrl;
     merged.settings.examBtn = merged.settings.examBtn !== false;
     // v1.14.0 🧩 應用中心：舊資料沒有 apps → 用監考設定建立（監考是第一個內建應用）
@@ -1636,14 +2004,14 @@ function ctSchoolCal(el) { scalMount(el, 'sc'); }
  * 全部共用：校名、學年學期、作息時間、週課表（含班級標記）、臨時調課、倒數日、📅 學校行事曆的設定與活動、
  *           天氣、環境音、我的音樂、備份設定、密碼、主題。
  */
-const CLASS_KEYS = ['students', 'done', 'contact', 'homework', '_hwMigrated', 'forest', 'log', 'taskDefs', 'attendance', 'redemptions', 'coinManual', 'coinDaily', 'scalPicks', 'handoff'];
+const CLASS_KEYS = ['students', 'done', 'contact', 'homework', '_hwMigrated', 'forest', 'log', 'taskDefs', 'attendance', 'redemptions', 'coinManual', 'coinDaily', 'scalPicks', 'handoff', 'duty'];
 const CLASS_SETTINGS = ['className', 'maxSeat', 'vacant', 'names', 'announcement'];
 const CLASS_UI = ['widgetTask', 'pageTask'];
 const clone = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
 function freshClassData(name, { maxSeat = 20, vacant = [], taskDefs } = {}) {
   return {
     students: {}, done: {}, contact: {}, homework: [], _hwMigrated: true, attendance: {},
-    redemptions: [], coinManual: [], coinDaily: {}, scalPicks: [], handoff: hoDefault(),
+    redemptions: [], coinManual: [], coinDaily: {}, scalPicks: [], handoff: hoDefault(), duty: dutyDefault(),
     forest: { level: 1, points: 0 }, log: [],
     taskDefs: clone(taskDefs || defaults().taskDefs),
     settings: { className: String(name || ''), maxSeat: Number(maxSeat) || 20, vacant: [...(vacant || [])], names: {}, announcement: '' },
@@ -1675,6 +2043,7 @@ function putClassData(st, data) {
   if (!Array.isArray(st.log)) st.log = [];
   st.scalPicks = normalizeScalPicks(st.scalPicks);
   st.handoff = { ...normalizeHandoff(st.handoff), _ok: true };
+  st.duty = { ...normalizeDuty(st.duty), _ok: true };
   if (!Array.isArray(st.taskDefs)) st.taskDefs = f.taskDefs;
   st.forest = { level: 1, points: 0, ...(st.forest || {}) };
   if (!Array.isArray(st.settings.vacant)) st.settings.vacant = [];
@@ -2307,12 +2676,12 @@ document.addEventListener('click', e => {
 });
 // 新學年：每一班的學生資料都清空，班級清單、週課表與班級標記保留
 function newYearReset() {
-  const clear = () => ({ students: {}, done: {}, contact: {}, homework: [], log: [], attendance: {}, forest: { level: 1, points: 0 }, redemptions: [], coinManual: [], coinDaily: {}, scalPicks: [], handoff: hoDefault() });
-  Object.assign(state, clear(), { ttOverrides: {} });
+  const clear = o => ({ students: {}, done: {}, contact: {}, homework: [], log: [], attendance: {}, forest: { level: 1, points: 0 }, redemptions: [], coinManual: [], coinDaily: {}, scalPicks: [], handoff: hoDefault(), duty: dutyFresh(o && o.duty) });
+  Object.assign(state, clear(state), { ttOverrides: {} });
   Object.assign(state.settings, { names: {}, vacant: [], schoolYear: '', semester: '' });
   classList().forEach(c => {
     if (!c.data) return;
-    Object.assign(c.data, clear());
+    Object.assign(c.data, clear(c.data));
     c.data.settings = { ...(c.data.settings || {}), names: {}, vacant: [] };
   });
   drawnBy = {}; drawn = []; weekDraft = null;
@@ -2522,9 +2891,10 @@ function buildCountdownParts(countdowns, max = 3) {
     .map(({ c, d }) => d === 0 ? `⏳ 今天就是${c.name}！` : `⏳ 距離${c.name}還有 ${d} 天`);
 }
 // taskSeats：每日任務只算今天有到的人（請假的同學不會被列在「尚未…」）；attPart：點名的今日缺席
-function buildAnnParts(announcement, taskDefs, seats, doneRec, homework, countdowns, taskSeats = seats, attPart = '', holParts = [], calParts = []) {
+function buildAnnParts(announcement, taskDefs, seats, doneRec, homework, countdowns, taskSeats = seats, attPart = '', holParts = [], calParts = [], dutyPart = '') {
   const ann = (announcement || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
   if (attPart) ann.push(attPart);
+  if (dutyPart) ann.push(dutyPart);   // 🧹 今日值日生
   ann.push(...buildCountdownParts(countdowns));
   ann.push(...(holParts || []));   // 🎌 放假、⚠️ 補班
   ann.push(...(calParts || []));   // 📅 學校行事曆（老師勾選的活動）
@@ -2587,8 +2957,8 @@ function renderHeader() {
   const attPart = s.attAnnounce !== false ? buildAttAnnPart(att, s.names, !!s.attNames) : '';
   const offToday = isOffDay(new Date());
   // 放假日不列「尚未完成的每日任務」（大家都不在學校）
-  const parts = buildAnnParts(withClassName(s.announcement, s.school, s.className), state.taskDefs, seats, todayDone(), state.homework, state.countdowns, offToday ? [] : presentSeats(), attPart, buildHolidayParts(), buildSchoolCalParts());
-  renderAttChip(att);
+  const parts = buildAnnParts(withClassName(s.announcement, s.school, s.className), state.taskDefs, seats, todayDone(), state.homework, state.countdowns, offToday ? [] : presentSeats(), attPart, buildHolidayParts(), buildSchoolCalParts(), dutyAnnPart());
+  renderAttChip(att); dutyRenderChip();
   const text = parts.length ? parts.join('　　★　　') : '（尚無公告，老師可以點這裡輸入）';
   const annEl = $('#annText');
   // 文字沒變就別重畫，避免跑馬燈動畫每秒重來
@@ -2597,7 +2967,7 @@ function renderHeader() {
     if (parts.length) {
       // 依公告類型上高亮色：老師公告＝螢光黃、未繳＝亮粉紅、待訂正＝亮橘、每日任務未完成＝亮青
       annEl.innerHTML = parts.map(p => {
-        const c = p.startsWith('📕') ? 'ann-miss' : p.startsWith('✏️') ? 'ann-fix' : p.startsWith('📝') ? 'ann-task' : p.startsWith('⏳') ? 'ann-cd' : p.startsWith('🙋') ? 'ann-att' : p.startsWith('🎌') ? 'ann-hol' : p.startsWith('⚠️') ? 'ann-work' : p.startsWith('📅') ? 'ann-cal' : 'ann-note';
+        const c = p.startsWith('📕') ? 'ann-miss' : p.startsWith('✏️') ? 'ann-fix' : p.startsWith('📝') ? 'ann-task' : p.startsWith('⏳') ? 'ann-cd' : p.startsWith('🙋') ? 'ann-att' : p.startsWith('🧹') ? 'ann-duty' : p.startsWith('🎌') ? 'ann-hol' : p.startsWith('⚠️') ? 'ann-work' : p.startsWith('📅') ? 'ann-cal' : 'ann-note';
         return `<b class="${c}">${esc(p)}</b>`;
       }).join('<i class="ann-sep">　　★　　</i>');
     } else annEl.textContent = text;
@@ -3119,6 +3489,7 @@ function tick() {
   $('#bigClock').innerHTML = `${hh}:${mm}<span>${ss}</span>`;
   updateLockUI();
   try { updateSubUI(); hoRenderHomeBtn(); } catch (e) {}
+  try { dutyTickCheck(); } catch (e) {}
   const hinf = dayInfo(d);
   $('#wDate').textContent = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日　星期${WEEK[d.getDay()]}` + (hinf.type === 'off' ? `　🎌 ${hinf.name}` : hinf.type === 'work' ? `　⚠️ ${hinf.src === 'national' ? '補班' : hinf.name}` : '');
   try { checkAutoSwitch(d); } catch (e) { console.warn(e); }
@@ -5824,7 +6195,7 @@ function teacherOpen(tab, focusSel) {
 let consoleTab = 'basic';
 function openConsole(tab) {
   if (tab) consoleTab = tab;
-  const tabs = [['basic', '基本資料'], ['classes', '班級管理'], ['seats', '座號與名單'], ['timetable', '週課表'], ['schedule', '作息時間'], ['holiday', '🎌 假日'], ['scal', '📅 學校行事曆'], ['tasks', '每日任務'], ['points', '加扣金幣／兌換'], ['apps', '🧩 應用中心'], ['enc', '💌 鼓勵卡'], ['handoff', '📋 交接事項' + hoBadgeHTML()], ['data', '資料管理'], ['notes', '📜 更新紀錄']];
+  const tabs = [['basic', '基本資料'], ['classes', '班級管理'], ['seats', '座號與名單'], ['timetable', '週課表'], ['schedule', '作息時間'], ['holiday', '🎌 假日'], ['scal', '📅 學校行事曆'], ['tasks', '每日任務'], ['points', '加扣金幣／兌換'], ['apps', '🧩 應用中心'], ['enc', '💌 鼓勵卡'], ['handoff', '📋 交接事項' + hoBadgeHTML()], ['duty', '🧹 值日生'], ['data', '資料管理'], ['notes', '📜 更新紀錄']];
   openModal(`<button class="close" data-close>✕</button>
     <h2>🛠️ 教師控制台</h2><p class="sub">TEACHER CONSOLE・修改後按「儲存」立即生效</p>
     ${isMulti() && classList().length > 1 ? `<div class="ct-class"><span>目前班級</span><select id="ctClassSel">${classList().map(c => `<option value="${esc(c.id)}"${c.id === state.curClass ? ' selected' : ''}>${esc(classLabel(c))}</option>`).join('')}</select><small>名單、公告、每日任務、加扣金幣都是改這一班</small></div>` : ''}
@@ -5833,7 +6204,7 @@ function openConsole(tab) {
   $$('[data-ct]').forEach(b => b.onclick = () => openConsole(b.dataset.ct));
   const sel = $('#ctClassSel');
   if (sel) sel.onchange = () => { switchClass(sel.value); openConsole(consoleTab); };
-  ({ basic: ctBasic, classes: ctClasses, seats: ctSeats, timetable: ctTimetable, schedule: ctSchedule, holiday: ctHoliday, scal: ctSchoolCal, tasks: ctTasks, points: ctPoints, apps: ctApps, enc: ctEncourage, handoff: ctHandoff, data: ctData, notes: ctNotes })[consoleTab]($('#ctBody'));
+  ({ basic: ctBasic, classes: ctClasses, seats: ctSeats, timetable: ctTimetable, schedule: ctSchedule, holiday: ctHoliday, scal: ctSchoolCal, tasks: ctTasks, points: ctPoints, apps: ctApps, enc: ctEncourage, handoff: ctHandoff, duty: ctDuty, data: ctData, notes: ctNotes })[consoleTab]($('#ctBody'));
 }
 
 function ctBasic(el) {
@@ -7434,8 +7805,8 @@ setTimeout(() => { try { refreshMusicAvail(); } catch (_) {} }, 400);
  *   次版號：新增功能
  *   修正號：小修正、調整外觀
  */
-const APP_VERSION = '1.24.0';
-const APP_UPDATED = '2026-12-13';
+const APP_VERSION = '1.25.0';
+const APP_UPDATED = '2026-12-14';
 (function showVersion() {
   const el = document.getElementById('appVer');
   if (el) { el.textContent = `v${APP_VERSION}`; el.title = `班級儀表板 v${APP_VERSION}（更新於 ${APP_UPDATED}）`; }
@@ -7448,6 +7819,16 @@ const APP_UPDATED = '2026-12-13';
  * 不一樣就跳出一次「🆕 這次更新了什麼」，按「知道了」才記住。
  */
 const RELEASE_NOTES = [
+  { v: '1.25.0', d: '2026-12-14',
+    add: [
+      '🧹 值日生：每天（或每週）自動輪流一位值日生。照座號順序輪，空號跳過，輪到最後一號再回到 01 號。老師可以在「教師控制台 → 🧹 值日生」設定每次幾位（1～6 位）、每天輪或每週輪（一個上課週）、首頁顯示座號或姓名。放假、假日和學校行事曆的非上課日不算。',
+      '首頁「現在時間」下面會顯示「🧹 今日值日生：05號」（每週模式是「本週值日生」），跑馬燈也會播報（可以在控制台關掉跑馬燈）。首頁是公開的畫面，所以預設只顯示座號；要顯示姓名請到控制台改。',
+      '缺席的處理：輪到的同學那天請病假、事假、公假、喪假或曠課（遲到算有到），自動由下一位有到的同學頂上；缺席的同學回來後的下一次最先輪到他（補輪）。每週模式：只缺幾天的，那幾天由下一位同學代班，其他天照常值日；整週都缺席才算沒輪到，下週補輪。',
+      '✋ 臨時換人：控制台可以指定某一天（或某一週）換成別的同學，並勾選「被換下的同學之後補輪」（預設勾選）。也可以設定「從幾號開始」，或手動調整補輪名單。控制台裡有排班預覽和過去的紀錄。',
+      '代課老師的 📋 交接事項和列印的 A4 裡，每天都有「🧹 值日生」。還沒到的日子是依現在的點名預測的，到時候有人缺席會自動換人。',
+      '已經過去的日子會鎖進紀錄，之後補登點名也不會讓歷史變動；今天的值日生會跟著點名即時更新。每班各自一份，包含在備份和匯出裡，新學年會重新開始輪（設定保留）。'
+    ],
+    change: ['預設開啟值日生；不需要的班級可以在「教師控制台 → 🧹 值日生」關掉。', '首頁中間時鐘的字級會跟著畫面高度縮小一點，讓多出來的值日生那一行不會被切掉。'], remove: [], fix: [] },
   { v: '1.24.0', d: '2026-12-13',
     add: [
       '📋 交接事項：老師出差前，在「教師控制台 → 📋 交接事項」設定代課開始日和結束日，每一天上課日會自動列出節次、時間和科目，可以寫下進度或要做的事；另外有級務清單（預設：早自習、點名、午餐、打掃、聯絡簿、收通知單、放學路隊，可以修改）和注意事項。可以把某一天的節次進度複製到另一天。',
@@ -7665,7 +8046,9 @@ function ctNotes(el) {
 wnTimer = setTimeout(maybeShowWhatsNew, 1200);
 // 測試用 hook（正式畫面不依賴）
 if (typeof globalThis !== 'undefined') {
-  globalThis.__jlTest = { normalizeHandoff, hoState, hoDays, hoInRange, hoPeriods, hoCopyDay, hoAddMsg, hoUnread, openHandoff, closeHandoff, hoIsOpen, hoRenderHomeBtn, hoPrintHTML, printHandoff, hoExportObj, hoParseFile, hoImportText, ctHandoff, isSubAuthed, openSubConsole, lockSub, canTakeAttendance, HO_DUTY_DEFAULTS, ENC_QUOTES, ENC_REPEAT_DAYS, normalizeEncourage, encPool, encAllQuotes, encPick, encTodayQuote, encPetEmoji, openEncourage, closeEncourage, encFlip, encIsOpen, maybeShowEncourage, encBusy, encShownDate, ctEncourage,
+  globalThis.__jlTest = {
+    backupPayload,
+    normalizeDuty, dutyDefault, dutyFresh, dutyState, dutyEnsure, dutyStep, dutyPlan, dutyTodayInfo, dutyChipText, dutyAnnPart, dutySet, dutyStart, dutySetOverride, dutyClearOverride, dutyOwedSet, dutyUnitDays, dutyNextUnit, dutyFirstUnitFrom, dutyDayText, dutySeatsText, dutyTickCheck, hoDutySection, hopDutyLine, normalizeHandoff, hoState, hoDays, hoInRange, hoPeriods, hoCopyDay, hoAddMsg, hoUnread, openHandoff, closeHandoff, hoIsOpen, hoRenderHomeBtn, hoPrintHTML, printHandoff, hoExportObj, hoParseFile, hoImportText, ctHandoff, isSubAuthed, openSubConsole, lockSub, canTakeAttendance, HO_DUTY_DEFAULTS, ENC_QUOTES, ENC_REPEAT_DAYS, normalizeEncourage, encPool, encAllQuotes, encPick, encTodayQuote, encPetEmoji, openEncourage, closeEncourage, encFlip, encIsOpen, maybeShowEncourage, encBusy, encShownDate, ctEncourage,
     goto, renderWeekPlanner, renderTasksPage, weekdaysOf, weekRangeLabel, ensureWeekDraft, copyWeekLines, applyWeekPlan, applyTheme, THEMES,
     getWeekDraft: () => weekDraft,
     VoiceFilter: window.VoiceFilter,
