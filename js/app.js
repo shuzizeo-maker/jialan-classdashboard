@@ -741,6 +741,7 @@ function encBusy() {
   if (typeof drawAnim !== 'undefined' && drawAnim.busy) return true;
   const ds = $('#drawStage'); if (ds && ds.style.display !== 'none' && ds.style.display !== '') return true;
   if (document.body.classList.contains('clean')) return true;
+  const ho = $('#hoOverlay'); if (ho && ho.style.display === 'flex') return true;   // v1.24.0 交接事項畫面開著時先等
   return false;
 }
 function encRenderCard(q) {
@@ -782,6 +783,8 @@ function maybeShowEncourage() {
   clearTimeout(enc.timer);
   const today = dateKey();
   if (!encState().auto || encShownDate() === today || enc.open) return false;
+  // v1.24.0：代課期間內，鼓勵卡不自動跳出（讓代課老師先看到交接事項）；💌 按鈕還是可以手動打開
+  if (hoInRange(today)) return false;
   if (!encPool().length) return false;
   // 🆕 這次更新了什麼 還沒跳出來（1.2 秒後才檢查）時也先等
   const wnPending = whatsNewDue() && notesBetween(state.settings.seenVersion).length > 0;
@@ -810,6 +813,7 @@ function maybeShowEncourage() {
   const rb = $('#encReopen'); if (rb) rb.onclick = () => openEncourage({});
   enc.timer = setTimeout(maybeShowEncourage, 1800);
 })();
+
 
 /* ---- 教師控制台 → 💌 鼓勵卡 ---- */
 let encEditId = null;   // null：沒在編輯；''：新增；其他：編輯這一句（自己加的）
@@ -880,6 +884,433 @@ function ctEncourage(el) {
   };
 }
 
+/* ---------------- 📋 交接事項（v1.24.0） ----------------
+ * 老師出差時，先在「教師控制台 → 📋 交接事項」寫好代課期間每一天的課務（進度／要做的事）、級務和注意事項。
+ * 代課期間內，首頁中間「現在時間」下面會出現「📋 今天的交接事項」；代課老師打開就知道今天要做什麼，
+ * 可以勾選完成、留言給導師（每天一則，或針對某一節／某一項級務）。導師之後在控制台看留言（沒看過的會有紅點）。
+ * 代課密碼：老師另外設定，登入「🔒 教師控制台」時輸入代課密碼，只打開「代課老師模式」（點名＋交接事項），
+ *   看不到、改不到設定、密碼、備份、名單、交接內容、應用中心等。這是瀏覽器裡的鎖，不是真正的安全防護。
+ * 多班級：交接內容、勾選、留言每班各自一份（在 CLASS_KEYS 裡，跟著班級走）；代課密碼全校共用（settings.subPwHash）。
+ * 資料只存在「這台電腦的這個瀏覽器」（localStorage），不會自動同步。在家寫好的交接，可以用「⬇️ 匯出交接檔」
+ *   存成檔案，再到教室電腦「⬆️ 匯入交接檔」（只換交接內容，不動其他資料）。
+ */
+const HO_DUTY_DEFAULTS = ['早自習', '點名', '午餐', '打掃', '聯絡簿', '收通知單', '放學路隊'];
+const HO_MAX_DAYS = 62;          // 代課期間最長約兩個月
+const HO_KIND = 'jialan-handoff';
+const HO_DK = /^\d{4}-\d{2}-\d{2}$/;
+const hoStr = (v, n) => String(v == null ? '' : v).slice(0, n);
+function hoDefault() {
+  return { from: '', to: '', notes: '', duties: HO_DUTY_DEFAULTS.map((text, i) => ({ id: 'hd' + (i + 1), text, when: 'daily' })), pnotes: {}, checks: {}, msgs: [], seenAt: 0 };
+}
+function normalizeHandoff(h) {
+  const o = hoDefault();
+  if (!h || typeof h !== 'object') return o;
+  o.from = HO_DK.test(h.from) ? h.from : '';
+  o.to = HO_DK.test(h.to) ? h.to : '';
+  o.notes = hoStr(h.notes, 4000);
+  if (Array.isArray(h.duties)) {
+    const ids = new Set();
+    o.duties = h.duties.filter(d => d && typeof d === 'object' && String(d.text || '').trim()).map(d => {
+      let id = hoStr(d.id, 40).trim(); if (!id || ids.has(id)) id = 'hd' + uid(); ids.add(id);
+      return { id, text: hoStr(d.text, 80).trim(), when: d.when === 'daily' || HO_DK.test(d.when) ? d.when : 'daily' };
+    }).slice(0, 80);
+  }
+  const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  Object.entries(obj(h.pnotes)).forEach(([dk, m]) => {
+    if (!HO_DK.test(dk)) return; const out = {};
+    Object.entries(obj(m)).forEach(([k, v]) => { const t = hoStr(v, 1000).trim(); if (t) out[hoStr(k, 60)] = t; });
+    if (Object.keys(out).length) o.pnotes[dk] = out;
+  });
+  Object.entries(obj(h.checks)).forEach(([dk, m]) => {
+    if (!HO_DK.test(dk)) return; const out = {};
+    Object.entries(obj(m)).forEach(([k, v]) => { if (v) out[hoStr(k, 60)] = Number(v) > 1e9 ? Number(v) : true; });
+    if (Object.keys(out).length) o.checks[dk] = out;
+  });
+  const mids = new Set();
+  o.msgs = (Array.isArray(h.msgs) ? h.msgs : []).filter(m => m && typeof m === 'object' && String(m.text || '').trim() && HO_DK.test(m.d)).map(m => {
+    let id = hoStr(m.id, 40).trim(); if (!id || mids.has(id)) id = 'hm' + uid(); mids.add(id);
+    return { id, d: m.d, item: hoStr(m.item, 60), itemText: hoStr(m.itemText, 80), text: hoStr(m.text, 1000).trim(), at: Number(m.at) || 0, read: !!m.read, by: hoStr(m.by, 30).trim() };
+  }).slice(-500);
+  o.seenAt = Number(h.seenAt) || 0;
+  return o;
+}
+// 目前班級的交接（同一個物件，編輯時不會變成複本）
+function hoState() {
+  if (!state.handoff || typeof state.handoff !== 'object' || !state.handoff._ok) state.handoff = { ...normalizeHandoff(state.handoff), _ok: true };
+  return state.handoff;
+}
+const hoHasRange = (h = hoState()) => !!(h.from && h.to && h.from <= h.to);
+// 代課期間內的上課日（本校放假、國定假日不算；補課日算）
+function hoDays(h = hoState()) {
+  if (!hoHasRange(h)) return [];
+  const out = []; let dk = h.from;
+  for (let i = 0; i < 400 && dk <= h.to; i++, dk = dkAdd(dk, 1)) { if (isSchoolDay(dk)) out.push(dk); if (out.length >= HO_MAX_DAYS) break; }
+  return out;
+}
+const hoInRange = (dk = dateKey(), h = hoState()) => hoHasRange(h) && dk >= h.from && dk <= h.to;
+const hoWd = dk => `星期${WEEK[dkWd(dk)]}`;
+const hoDateText = dk => `${+dk.slice(5, 7)}/${+dk.slice(8, 10)}（${hoWd(dk)}）`;
+// 某一天的節次（含臨時調課）；key 用來記進度
+function hoPeriods(dk) {
+  const d = dkDate(dk);
+  return todaySchedule(d).map((r, i) => ({
+    key: 'p:' + (r.slot || r.name || ('x' + i)), name: r.name || '', subject: r.subject || '', start: r.start || '', end: r.end || '',
+    cls: r.classId && isMulti() && classById(r.classId) ? classById(r.classId).name : ''
+  }));
+}
+const hoPNote = (dk, key, h = hoState()) => (h.pnotes[dk] && h.pnotes[dk][key]) || '';
+function hoSetPNote(dk, key, text) {
+  const h = hoState(); text = String(text || '').trim().slice(0, 1000);
+  h.pnotes[dk] ||= {};
+  if (text) h.pnotes[dk][key] = text; else delete h.pnotes[dk][key];
+  if (!Object.keys(h.pnotes[dk]).length) delete h.pnotes[dk];
+  save();
+}
+const hoDutiesFor = (dk, h = hoState()) => h.duties.filter(d => d.when === 'daily' || d.when === dk);
+const hoChecked = (dk, key, h = hoState()) => !!(h.checks[dk] && h.checks[dk][key]);
+function hoToggle(dk, key) {
+  const h = hoState(); h.checks[dk] ||= {};
+  if (h.checks[dk][key]) delete h.checks[dk][key]; else h.checks[dk][key] = Date.now();
+  if (!Object.keys(h.checks[dk]).length) delete h.checks[dk];
+  save();
+}
+// 把某一天的節次進度複製到另一天（只複製兩天都有的節次；回傳複製了幾節）
+function hoCopyDay(from, to, overwrite = true) {
+  if (!from || !to || from === to) return 0;
+  const src = hoState().pnotes[from] || {};
+  const keys = new Set(hoPeriods(to).map(p => p.key));
+  let n = 0;
+  Object.entries(src).forEach(([k, v]) => {
+    if (!keys.has(k)) return;
+    if (!overwrite && hoPNote(to, k)) return;
+    hoSetPNote(to, k, v); n++;
+  });
+  return n;
+}
+function hoAddMsg({ d, item = '', itemText = '', text, by = '' }) {
+  text = String(text || '').trim().slice(0, 1000); if (!text) return null;
+  const m = { id: 'hm' + uid(), d, item: String(item || ''), itemText: String(itemText || '').slice(0, 80), text, at: Date.now(), read: false, by: String(by || '').trim().slice(0, 30) };
+  hoState().msgs.push(m); save(); return m;
+}
+const hoUnread = (h = hoState()) => h.msgs.filter(m => !m.read).length;
+const hoTimeText = at => { if (!at) return ''; const d = new Date(at); return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+
+/* ---- 代課密碼（瀏覽器裡的鎖） ---- */
+const hoSubHash = () => String(state.settings.subPwHash || '');
+let subAt = 0;
+const isSubAuthed = () => !!hoSubHash() && sessionStorage.getItem('jl-sub-auth') === hoSubHash() && Date.now() - subAt < AUTH_IDLE;
+function setSubAuth() { try { sessionStorage.setItem('jl-sub-auth', hoSubHash()); } catch (e) {} subAt = Date.now(); updateSubUI(); }
+function lockSub() { try { sessionStorage.removeItem('jl-sub-auth'); } catch (e) {} subAt = 0; updateSubUI(); }
+// 點名：老師或代課老師都可以
+const canTakeAttendance = () => isAuthed() || isSubAuthed();
+function updateSubUI() {
+  const on = isSubAuthed();
+  if (!on && sessionStorage.getItem('jl-sub-auth') && !isAuthed()) { sessionStorage.removeItem('jl-sub-auth'); }
+  document.body.classList.toggle('sub-mode', on);
+  if (!isAuthed()) $('#consoleBtn').innerHTML = on ? '<span>🧑‍🏫</span>代課老師模式' : '<span>🔒</span>教師控制台';
+}
+
+/* ---- 首頁按鈕 ---- */
+let hoBtnKey = '';
+function hoRenderHomeBtn() {
+  const b = $('#hoHomeBtn'); if (!b) return;
+  const today = dateKey(), show = hoInRange(today);
+  b.style.display = show ? '' : 'none';
+  if (!show) { hoBtnKey = ''; return; }
+  const h = hoState(), days = hoDays(h);
+  const duties = hoDutiesFor(today);
+  const left = duties.filter(d => !hoChecked(today, d.id)).length;
+  const key = today + '|' + left + '|' + duties.length + '|' + days.length;
+  if (key === hoBtnKey) return; hoBtnKey = key;
+  b.innerHTML = `📋 今天的交接事項${duties.length && isSchoolDay(today) ? `<small>${duties.length - left}/${duties.length}</small>` : ''}`;
+}
+
+/* ---- 代課老師看到的交接畫面 ---- */
+const hoView = { open: false, dk: '', teacher: false };
+function hoViewDays() {
+  const days = hoDays(); const t = dateKey();
+  if (!days.includes(t) && hoInRange(t)) days.push(t);
+  return days.sort();
+}
+function hoPickDefaultDay() {
+  const days = hoViewDays(), t = dateKey();
+  if (!days.length) return t;
+  if (days.includes(t)) return t;
+  return days.find(d => d > t) || days[days.length - 1];
+}
+function openHandoff(opt = {}) {
+  const ov = $('#hoOverlay'); if (!ov) return false;
+  hoView.open = true; hoView.teacher = !!opt.teacher;
+  hoView.dk = opt.dk && HO_DK.test(opt.dk) ? opt.dk : hoPickDefaultDay();
+  ov.style.display = 'flex';
+  renderHandoffView();
+  return true;
+}
+function closeHandoff() { const ov = $('#hoOverlay'); if (ov) ov.style.display = 'none'; hoView.open = false; }
+const hoIsOpen = () => hoView.open;
+function hoMsgHTML(m, withDel) {
+  return `<div class="ho-msg${m.read ? '' : ' unread'}"><div class="ho-msg-head"><b>${esc(hoDateText(m.d))}</b>${m.item ? ` <span class="ho-tag">${esc(m.itemText || m.item)}</span>` : ''}${m.by ? ` <span class="ho-by">${esc(m.by)}</span>` : ''}<small>${esc(hoTimeText(m.at))}</small>${m.read ? '' : ' <span class="ho-new">新</span>'}${withDel ? ` <button type="button" class="btn ho-mini" data-ho-read="${esc(m.id)}">${m.read ? '標成未讀' : '標成已讀'}</button> <button type="button" class="btn danger ho-mini" data-ho-delmsg="${esc(m.id)}">刪除</button>` : ''}</div><div class="ho-msg-text">${esc(m.text).replace(/\n/g, '<br>')}</div></div>`;
+}
+function hoCheckBtn(dk, key, label) {
+  const on = hoChecked(dk, key);
+  return `<button type="button" class="ho-check${on ? ' on' : ''}" data-ho-check="${esc(key)}" aria-pressed="${on}" title="${on ? '已完成（再按一次改回未完成）' : '做完了就按一下'}">${on ? '☑' : '☐'}<span class="ho-sr">${esc(label)}</span></button>`;
+}
+function renderHandoffView() {
+  const box = $('#hoBody'); if (!box) return;
+  const h = hoState(), days = hoViewDays(), dk = hoView.dk;
+  const cls = isMulti() ? `・${esc(classLabel(curClassObj()))}` : '';
+  const range = hoHasRange(h) ? `${esc(hoDateText(h.from))} ～ ${esc(hoDateText(h.to))}` : '（老師還沒設定代課日期）';
+  const tabs = days.map(d => `<button type="button" class="ho-day${d === dk ? ' active' : ''}${d === dateKey() ? ' today' : ''}" data-ho-day="${d}">${esc(hoDateText(d))}${d === dateKey() ? '<small>今天</small>' : ''}</button>`).join('');
+  let main = '';
+  if (!days.length) main = '<p class="ho-empty">目前沒有設定代課期間。</p>';
+  else {
+    const school = isSchoolDay(dk), info = dayInfo(dk);
+    const pers = school ? hoPeriods(dk) : [];
+    const duties = hoDutiesFor(dk);
+    const dayMsgs = h.msgs.filter(m => m.d === dk);
+    const done = duties.filter(d => hoChecked(dk, d.id)).length;
+    main = `
+      <h3 class="ho-daytitle">📅 ${esc(dk.slice(0, 4))} 年 ${esc(hoDateText(dk))}${dk === dateKey() ? ' <span class="ho-today">今天</span>' : ''}</h3>
+      ${school ? '' : `<p class="ho-empty">這一天不是上課日${info && info.name ? `（${esc(info.name)}）` : ''}。</p>`}
+      ${school ? `<section class="ho-sec"><h4>📚 今天的課</h4>
+        ${pers.length ? `<div class="ho-periods">${pers.map(p => {
+          const note = hoPNote(dk, p.key);
+          return `<div class="ho-period${hoChecked(dk, p.key) ? ' done' : ''}">
+            ${hoCheckBtn(dk, p.key, p.name)}
+            <div class="ho-ptime"><b>${esc(p.name)}</b><small>${esc(p.start)}${p.end ? '–' + esc(p.end) : ''}</small></div>
+            <div class="ho-psub">${p.subject ? esc(p.subject) : '<span class="ho-muted">—</span>'}${p.cls ? ` <small>${esc(p.cls)}</small>` : ''}</div>
+            <div class="ho-pnote">${note ? esc(note).replace(/\n/g, '<br>') : '<span class="ho-muted">（沒有特別交代）</span>'}
+              <button type="button" class="ho-msgbtn" data-ho-msgitem="${esc(p.key)}" data-ho-msgtext="${esc(p.name + (p.subject ? '・' + p.subject : ''))}" title="針對這一節留言">💬</button></div>
+          </div>`; }).join('')}</div>` : '<p class="ho-empty">這一天沒有排課。</p>'}</section>` : ''}
+      <section class="ho-sec"><h4>🧹 級務${duties.length ? ` <small>完成 ${done}/${duties.length}</small>` : ''}</h4>
+        ${duties.length ? `<div class="ho-duties">${duties.map(d => `<div class="ho-duty${hoChecked(dk, d.id) ? ' done' : ''}">
+            ${hoCheckBtn(dk, d.id, d.text)}<span class="ho-dtext">${esc(d.text)}</span>${d.when !== 'daily' ? '<span class="ho-tag">只有這一天</span>' : ''}
+            <button type="button" class="ho-msgbtn" data-ho-msgitem="${esc(d.id)}" data-ho-msgtext="${esc(d.text)}" title="針對這一項留言">💬</button></div>`).join('')}</div>` : '<p class="ho-empty">沒有級務。</p>'}
+      </section>
+      ${h.notes.trim() ? `<section class="ho-sec ho-notes"><h4>⚠️ 注意事項</h4><div class="ho-notetext">${esc(h.notes).replace(/\n/g, '<br>')}</div></section>` : ''}
+      <section class="ho-sec ho-msgbox"><h4>💬 留言給導師</h4>
+        <div class="ho-msgform">
+          <div class="ho-msgto" id="hoMsgTo" data-item="">留言對象：<b>今天整體</b> <button type="button" class="btn ho-mini" id="hoMsgClear" style="display:none">改成今天整體</button></div>
+          <textarea id="hoMsgText" rows="3" maxlength="1000" placeholder="例如：第三節國語上到第 5 課，作業已交代。聯絡簿有 2 位沒帶。"></textarea>
+          <div class="ho-msgrow"><input id="hoMsgBy" type="text" maxlength="30" placeholder="您的稱呼（可以不填）"><button type="button" class="primary" id="hoMsgSend">送出留言</button></div>
+          <div class="err" id="hoMsgErr"></div>
+        </div>
+        ${dayMsgs.length ? `<div class="ho-msgs">${dayMsgs.slice().reverse().map(m => hoMsgHTML(m, false)).join('')}</div>` : '<p class="ho-empty">這一天還沒有留言。</p>'}
+      </section>`;
+  }
+  const keep = { text: $('#hoMsgText') ? $('#hoMsgText').value : '', by: $('#hoMsgBy') ? $('#hoMsgBy').value : '', item: $('#hoMsgTo') ? $('#hoMsgTo').dataset.item : '', itemText: $('#hoMsgTo') ? $('#hoMsgTo').dataset.text || '' : '' };
+  box.innerHTML = `
+    <div class="ho-head"><h2>📋 交接事項${cls}</h2><p class="ho-range">代課期間：${range}${hoView.teacher ? '　<span class="ho-tag">老師預覽</span>' : ''}</p>
+      <button type="button" class="ho-x" id="hoClose" aria-label="關閉">✕</button></div>
+    <div class="ho-days" id="hoDays">${tabs}</div>
+    <div class="ho-main">${main}</div>
+    <div class="ho-foot"><button type="button" class="btn" id="hoPrintBtn">🖨️ 列印／存成 PDF</button><button type="button" class="primary" id="hoClose2">關閉</button></div>`;
+  if ($('#hoMsgText')) { $('#hoMsgText').value = keep.text; $('#hoMsgBy').value = keep.by; if (keep.item) hoSetMsgTarget(keep.item, keep.itemText); }
+  $('#hoClose').onclick = closeHandoff; $('#hoClose2').onclick = closeHandoff;
+  $('#hoPrintBtn').onclick = () => printHandoff();
+  $$('#hoDays [data-ho-day]').forEach(b => b.onclick = () => { hoView.dk = b.dataset.hoDay; renderHandoffView(); const t = $('#hoMsgText'); if (t) t.value = ''; });
+  $$('#hoBody [data-ho-check]').forEach(b => b.onclick = () => { hoToggle(hoView.dk, b.dataset.hoCheck); renderHandoffView(); hoRenderHomeBtn(); });
+  $$('#hoBody [data-ho-msgitem]').forEach(b => b.onclick = () => { hoSetMsgTarget(b.dataset.hoMsgitem, b.dataset.hoMsgtext); const t = $('#hoMsgText'); t && t.focus(); });
+  const clr = $('#hoMsgClear'); if (clr) clr.onclick = () => hoSetMsgTarget('', '');
+  const send = $('#hoMsgSend'); if (send) send.onclick = () => {
+    const text = $('#hoMsgText').value, to = $('#hoMsgTo');
+    if (!text.trim()) { $('#hoMsgErr').textContent = '請先寫下留言'; $('#hoMsgText').focus(); return; }
+    hoAddMsg({ d: hoView.dk, item: to.dataset.item || '', itemText: to.dataset.text || '', text, by: $('#hoMsgBy').value });
+    $('#hoMsgText').value = '';
+    renderHandoffView(); toast('💬 已留言給導師');
+  };
+}
+function hoSetMsgTarget(item, text) {
+  const to = $('#hoMsgTo'); if (!to) return;
+  to.dataset.item = item || ''; to.dataset.text = item ? (text || '') : '';
+  to.innerHTML = `留言對象：<b>${item ? esc(text || item) : '今天整體'}</b> <button type="button" class="btn ho-mini" id="hoMsgClear"${item ? '' : ' style="display:none"'}>改成今天整體</button>`;
+  const clr = $('#hoMsgClear'); if (clr) clr.onclick = () => hoSetMsgTarget('', '');
+}
+
+/* ---- 列印（淺色、A4、一天一段） ---- */
+function hoPrintHTML() {
+  const h = hoState(), days = hoDays(h);
+  const clsName = state.settings.className || '';
+  const dutiesAll = h.duties;
+  const sec = dk => {
+    const pers = hoPeriods(dk), duties = hoDutiesFor(dk), msgs = h.msgs.filter(m => m.d === dk);
+    return `<section class="hop-day"><h2>${esc(dk.slice(0, 4))} 年 ${esc(hoDateText(dk))}</h2>
+      <table class="hop-table"><thead><tr><th style="width:7%">完成</th><th style="width:14%">節次</th><th style="width:15%">時間</th><th style="width:16%">科目</th><th>進度／要做的事</th></tr></thead><tbody>
+      ${pers.length ? pers.map(p => `<tr><td class="hop-c">${hoChecked(dk, p.key) ? '☑' : '☐'}</td><td>${esc(p.name)}</td><td>${esc(p.start)}${p.end ? '–' + esc(p.end) : ''}</td><td>${esc(p.subject)}${p.cls ? `<br><small>${esc(p.cls)}</small>` : ''}</td><td>${esc(hoPNote(dk, p.key)).replace(/\n/g, '<br>')}</td></tr>`).join('') : '<tr><td colspan="5">（沒有排課）</td></tr>'}
+      </tbody></table>
+      <h3>級務</h3>
+      ${duties.length ? `<ul class="hop-duties">${duties.map(d => `<li>${hoChecked(dk, d.id) ? '☑' : '☐'} ${esc(d.text)}${d.when !== 'daily' ? '（只有這一天）' : ''}</li>`).join('')}</ul>` : '<p>（沒有級務）</p>'}
+      ${msgs.length ? `<h3>代課老師留言</h3>${msgs.map(m => `<p class="hop-msg">・${m.item ? `【${esc(m.itemText || m.item)}】` : ''}${esc(m.text)}${m.by ? `（${esc(m.by)}）` : ''}</p>`).join('')}` : ''}
+    </section>`;
+  };
+  return `<div class="hop-head"><h1>📋 交接事項</h1><p>${esc(state.settings.school || '')}　${esc(clsName)}${hoHasRange(h) ? `　代課期間：${esc(h.from)} ～ ${esc(h.to)}` : ''}</p></div>
+    ${h.notes.trim() ? `<section class="hop-notes"><h2>⚠️ 注意事項</h2><div>${esc(h.notes).replace(/\n/g, '<br>')}</div></section>` : ''}
+    ${days.length ? days.map(sec).join('') : '<p>（沒有代課期間內的上課日）</p>'}
+    ${dutiesAll.length ? '' : ''}`;
+}
+function printHandoff() {
+  let box = $('#hoPrint');
+  if (!box) { box = document.createElement('div'); box.id = 'hoPrint'; document.body.appendChild(box); }
+  box.innerHTML = hoPrintHTML();
+  document.body.classList.add('ho-printing');
+  const done = () => { document.body.classList.remove('ho-printing'); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  try { window.print(); } catch (e) { done(); toast('這個瀏覽器不能列印'); }
+  setTimeout(done, 60000);
+}
+
+/* ---- 匯出／匯入交接檔（在家寫好，帶到教室電腦） ---- */
+function hoExportObj() {
+  const h = hoState();
+  const { _ok, ...rest } = h;
+  return { kind: HO_KIND, v: 1, appVersion: APP_VERSION, exportedAt: new Date().toISOString(), className: state.settings.className || '', handoff: clone(rest) };
+}
+function hoExportFile() {
+  const name = `交接事項-${(state.settings.className || '班級').replace(/[\\/:*?"<>|]/g, '')}-${dateKey()}.json`;
+  const text = JSON.stringify(hoExportObj(), null, 1);
+  const ok = downloadText(text, name);
+  if (!ok || inIframe()) showBackupText(text, name, { tried: ok });
+  else toast('⬇️ 已下載「' + name + '」');
+}
+function hoParseFile(text) {
+  let d;
+  try { d = JSON.parse(String(text || '').replace(/^\uFEFF/, '')); } catch (e) { throw new Error('這不是交接檔'); }
+  if (d && d.kind === HO_KIND && d.handoff && typeof d.handoff === 'object') return { handoff: normalizeHandoff(d.handoff), className: String(d.className || '') };
+  throw new Error('這不是交接檔');
+}
+async function hoImportText(text, label = '交接檔') {
+  let p;
+  try { p = hoParseFile(text); } catch (e) { toast('❌ 這不是交接檔（如果是整個儀表板的備份檔，請到「資料管理」還原）'); return false; }
+  const ok = await askConfirm(`要用${label}取代「${state.settings.className || '目前班級'}」的交接內容嗎？${p.className ? `\n檔案裡的班級：${p.className}` : ''}\n（只換交接的日期、課務、級務、注意事項、勾選和留言，其他資料不動）`, '匯入');
+  if (!ok) return false;
+  state.handoff = { ...p.handoff, _ok: true };
+  save(); hoRenderHomeBtn(); updateHoBadge();
+  toast('✅ 已匯入交接事項');
+  return true;
+}
+
+/* ---- 教師控制台 → 📋 交接事項 ---- */
+let hoEditDay = '';
+function hoBadgeHTML() { const n = hoUnread(); return n ? ` <span class="ho-badge" title="有 ${n} 則代課老師留言還沒看">${n}</span>` : ''; }
+function updateHoBadge() {
+  const t = $('[data-ct="handoff"]'); if (t) t.innerHTML = '📋 交接事項' + hoBadgeHTML();
+  const hb = $('#hoHomeBtn'); if (hb) hb.classList.toggle('ho-hasmsg', isAuthed() && hoUnread() > 0);
+}
+function ctHandoff(el) {
+  const h = hoState(), days = hoDays(h), today = dateKey();
+  if (!hoEditDay || !days.includes(hoEditDay)) hoEditDay = days.includes(today) ? today : (days.find(d => d > today) || days[0] || '');
+  const dk = hoEditDay;
+  const unread = hoUnread();
+  const rangeErr = h.from && h.to && h.from > h.to ? '結束日期要比開始日期晚' : (h.from && h.to && !days.length ? '這段期間沒有上課日' : '');
+  const dayOpts = sel => days.map(d => `<option value="${d}"${d === sel ? ' selected' : ''}>${esc(hoDateText(d))}</option>`).join('');
+  el.innerHTML = `
+    <p class="sub">老師出差、請人代課時，先在這裡寫好交接。代課期間內，首頁中間「現在時間」下面會出現「📋 今天的交接事項」，代課老師打開就知道每天要做什麼；期間過了按鈕會自動隱藏，內容會保留。</p>
+    <p class="sub ho-store">💾 資料只存在<b>這台電腦的這個瀏覽器</b>，不會自動同步到別台電腦。在家寫好的交接，請按下面的「⬇️ 匯出交接檔」，把檔案帶到教室電腦，再到這裡按「⬆️ 匯入交接檔」；或用「資料管理」的備份檔整份搬過去。</p>
+    <div class="ho-ct-top">
+      <label class="field"><span>代課開始日</span><input type="date" id="hoFrom" value="${esc(h.from)}"></label>
+      <label class="field"><span>代課結束日（只有一天就填同一天）</span><input type="date" id="hoTo" value="${esc(h.to)}"></label>
+      <div class="ho-ct-btns"><button type="button" class="btn" id="hoPreview">👀 預覽代課老師看到的畫面</button><button type="button" class="btn" id="hoPrintCt">🖨️ 列印／存成 PDF</button></div>
+    </div>
+    <p class="sub" id="hoRangeInfo">${hoHasRange(h) ? `代課期間共 ${days.length} 個上課日${hoInRange(today) ? '（今天在期間內，首頁按鈕顯示中）' : '（今天不在期間內，首頁按鈕隱藏）'}` : '請先設定代課開始日和結束日。'}${rangeErr ? ` <b class="ho-warn">${esc(rangeErr)}</b>` : ''}</p>
+    ${days.length ? `<h4 class="ho-h4">📚 每天的課務（進度／要做的事）</h4>
+    <div class="ho-ct-days" id="hoCtDays">${days.map(d => `<button type="button" class="ho-day${d === dk ? ' active' : ''}" data-ho-ctday="${d}">${esc(hoDateText(d))}${Object.keys(h.pnotes[d] || {}).length ? '<small>已寫</small>' : ''}</button>`).join('')}</div>
+    <div class="ho-ct-copy"><span>把</span><select id="hoCopyFrom">${dayOpts(dk)}</select><span>的節次進度複製到</span><select id="hoCopyTo">${dayOpts(days.find(d => d > dk) || dk)}</select><button type="button" class="btn" id="hoCopyGo">複製</button></div>
+    <div class="ho-ct-periods">${hoPeriods(dk).map(p => `<div class="ho-ct-period"><div class="ho-ptime"><b>${esc(p.name)}</b><small>${esc(p.start)}${p.end ? '–' + esc(p.end) : ''}</small></div><div class="ho-psub">${p.subject ? esc(p.subject) : '<span class="ho-muted">—</span>'}</div>
+        <textarea rows="2" maxlength="1000" data-ho-pnote="${esc(p.key)}" placeholder="進度／要做的事，例如：上到第 5 課，習作第 12 頁">${esc(hoPNote(dk, p.key))}</textarea></div>`).join('') || '<p class="sub">這一天沒有排課。</p>'}</div>` : ''}
+    <h4 class="ho-h4">🧹 級務</h4>
+    <p class="sub">代課老師會看到可以勾選的清單。「每天」的項目每天都會出現；也可以只放在某一天。</p>
+    <div class="ho-ct-duties" id="hoCtDuties">${h.duties.map(d => `<div class="ho-ct-duty" data-id="${esc(d.id)}"><input type="text" maxlength="80" data-ho-duty-text="${esc(d.id)}" value="${esc(d.text)}">
+        <select data-ho-duty-when="${esc(d.id)}"><option value="daily"${d.when === 'daily' ? ' selected' : ''}>每天</option>${days.map(x => `<option value="${x}"${d.when === x ? ' selected' : ''}>只有 ${esc(hoDateText(x))}</option>`).join('')}${d.when !== 'daily' && !days.includes(d.when) ? `<option value="${esc(d.when)}" selected>只有 ${esc(d.when)}</option>` : ''}</select>
+        <button type="button" class="btn danger" data-ho-duty-del="${esc(d.id)}">刪除</button></div>`).join('') || '<p class="sub">目前沒有級務。</p>'}</div>
+    <div class="ho-ct-add"><input type="text" id="hoDutyNew" maxlength="80" placeholder="新增一項級務，例如：收作業"><button type="button" class="btn" id="hoDutyAdd">＋ 新增</button><button type="button" class="btn" id="hoDutyReset">↩️ 放回預設的 7 項</button></div>
+    <h4 class="ho-h4">⚠️ 注意事項</h4>
+    <p class="sub">例如：需要特別留意的學生、過敏、緊急聯絡（教務處、學務處分機）。<b>打開交接畫面不用密碼</b>，請只寫代課需要知道的事，不要寫學生的詳細病歷或家庭資料。</p>
+    <textarea id="hoNotes" class="ho-notes-in" rows="4" maxlength="4000" placeholder="例如：3 號對花生過敏。有事請聯絡學務處分機 123。">${esc(h.notes)}</textarea>
+    <h4 class="ho-h4">💬 代課老師的留言${unread ? ` <span class="ho-badge">${unread} 則未讀</span>` : ''}</h4>
+    ${h.msgs.length ? `<div class="ho-ct-msgbtns"><button type="button" class="btn" id="hoMarkAll">全部標成已讀</button></div><div class="ho-msgs">${h.msgs.slice().reverse().map(m => hoMsgHTML(m, true)).join('')}</div>` : '<p class="sub">還沒有留言。</p>'}
+    <h4 class="ho-h4">🧑‍🏫 代課密碼</h4>
+    <p class="sub">另外設定一組給代課老師的密碼。代課老師在「🔒 教師控制台」輸入這組密碼，會進入「代課老師模式」：可以點名、看交接事項；看不到也改不到設定、密碼、備份、學生名單、交接內容和應用中心。${hoSubHash() ? '<b>目前已設定代課密碼。</b>' : '目前<b>還沒有</b>設定代課密碼。'}<br>注意：這是這個瀏覽器裡的鎖，用來避免誤改，不能防止懂得電腦的人查看資料。</p>
+    <div class="ho-ct-pw"><input type="password" id="hoPw1" autocomplete="new-password" placeholder="${hoSubHash() ? '新的代課密碼（至少 4 碼）' : '代課密碼（至少 4 碼）'}"><input type="password" id="hoPw2" autocomplete="new-password" placeholder="再輸入一次"><button type="button" class="btn" id="hoPwSave">${hoSubHash() ? '更改代課密碼' : '設定代課密碼'}</button>${hoSubHash() ? '<button type="button" class="btn danger" id="hoPwClear">取消代課密碼</button>' : ''}</div>
+    <div class="err" id="hoPwErr"></div>
+    <h4 class="ho-h4">📦 交接檔（在家寫、帶到教室）</h4>
+    <div class="ho-ct-files"><button type="button" class="btn" id="hoExport">⬇️ 匯出交接檔</button><label class="btn" style="cursor:pointer">⬆️ 匯入交接檔<input type="file" id="hoImport" accept=".json,application/json" hidden></label><button type="button" class="btn danger" id="hoClearAll">🗑️ 清除這一班的交接</button></div>`;
+
+  const rerender = () => { ctHandoff(el); updateHoBadge(); };
+  const setRange = () => {
+    const f = $('#hoFrom').value, t = $('#hoTo').value;
+    h.from = HO_DK.test(f) ? f : ''; h.to = HO_DK.test(t) ? t : (h.from && !t ? h.from : '');
+    if (h.from && !h.to) h.to = h.from;
+    save(); hoEditDay = ''; hoRenderHomeBtn(); rerender();
+  };
+  $('#hoFrom').onchange = setRange; $('#hoTo').onchange = setRange;
+  $('#hoPreview').onclick = () => { closeModal(); setTimeout(() => openHandoff({ teacher: true }), 50); };
+  $('#hoPrintCt').onclick = () => printHandoff();
+  $$('#hoCtDays [data-ho-ctday]').forEach(b => b.onclick = () => { hoEditDay = b.dataset.hoCtday; rerender(); });
+  $$('#ctBody [data-ho-pnote]').forEach(t => { t.onchange = () => { hoSetPNote(dk, t.dataset.hoPnote, t.value); const b = $(`#hoCtDays [data-ho-ctday="${dk}"]`); if (b) { const has = Object.keys(hoState().pnotes[dk] || {}).length; if (has && !b.querySelector('small')) b.insertAdjacentHTML('beforeend', '<small>已寫</small>'); if (!has) { const s = b.querySelector('small'); s && s.remove(); } } }; });
+  $('#hoCopyGo') && ($('#hoCopyGo').onclick = () => {
+    const a = $('#hoCopyFrom').value, b = $('#hoCopyTo').value;
+    if (a === b) return toast('請選不同的兩天');
+    const n = hoCopyDay(a, b, true);
+    toast(n ? `已把 ${hoDateText(a)} 的 ${n} 節進度複製到 ${hoDateText(b)}` : `${hoDateText(a)} 沒有可以複製的進度`);
+    hoEditDay = b; rerender();
+  });
+  $$('#hoCtDuties [data-ho-duty-text]').forEach(i => i.onchange = () => { const d = h.duties.find(x => x.id === i.dataset.hoDutyText); if (!d) return; const v = i.value.trim(); if (!v) { i.value = d.text; return toast('級務內容不能空白，要拿掉請按「刪除」'); } d.text = v.slice(0, 80); save(); });
+  $$('#hoCtDuties [data-ho-duty-when]').forEach(s => s.onchange = () => { const d = h.duties.find(x => x.id === s.dataset.hoDutyWhen); if (d) { d.when = s.value; save(); } });
+  $$('#hoCtDuties [data-ho-duty-del]').forEach(b => b.onclick = () => { h.duties = h.duties.filter(x => x.id !== b.dataset.hoDutyDel); save(); rerender(); });
+  const addDuty = () => { const v = $('#hoDutyNew').value.trim(); if (!v) return; h.duties.push({ id: 'hd' + uid(), text: v.slice(0, 80), when: 'daily' }); save(); rerender(); };
+  $('#hoDutyAdd').onclick = addDuty;
+  $('#hoDutyNew').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addDuty(); } };
+  $('#hoDutyReset').onclick = () => { let n = 0; HO_DUTY_DEFAULTS.forEach(t => { if (!h.duties.some(d => d.text === t)) { h.duties.push({ id: 'hd' + uid(), text: t, when: 'daily' }); n++; } }); save(); toast(n ? `已放回 ${n} 項` : '預設的 7 項都在'); rerender(); };
+  $('#hoNotes').onchange = e => { h.notes = e.target.value.slice(0, 4000); save(); };
+  const markAll = $('#hoMarkAll'); if (markAll) markAll.onclick = () => { h.msgs.forEach(m => { m.read = true; }); save(); rerender(); };
+  el.addEventListener('click', ev => {
+    const r = ev.target.closest('[data-ho-read]'), dl = ev.target.closest('[data-ho-delmsg]');
+    if (r) { const m = h.msgs.find(x => x.id === r.dataset.hoRead); if (m) { m.read = !m.read; save(); rerender(); } }
+    if (dl) { h.msgs = h.msgs.filter(x => x.id !== dl.dataset.hoDelmsg); save(); rerender(); }
+  });
+  $('#hoPwSave').onclick = async () => {
+    const a = $('#hoPw1').value, b = $('#hoPw2').value, err = $('#hoPwErr');
+    if (a.length < 4) { err.textContent = '代課密碼至少 4 碼'; return; }
+    if (a !== b) { err.textContent = '兩次輸入的密碼不一樣'; return; }
+    const hh = await hashPw(a);
+    if (hh === state.settings.pwHash) { err.textContent = '代課密碼不能和教師密碼一樣'; return; }
+    state.settings.subPwHash = hh; save(); lockSub(); toast('🧑‍🏫 已設定代課密碼'); rerender();
+  };
+  const pc = $('#hoPwClear'); if (pc) pc.onclick = () => { askConfirm('確定要取消代課密碼嗎？取消後代課老師就不能用代課密碼登入。', '取消代課密碼').then(okk => { if (!okk) return; state.settings.subPwHash = ''; save(); lockSub(); rerender(); }); };
+  $('#hoExport').onclick = () => hoExportFile();
+  $('#hoImport').onchange = e => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = async () => { await hoImportText(r.result, `交接檔「${f.name}」`); rerender(); }; r.onerror = () => toast('❌ 讀不到這個檔案'); r.readAsText(f); e.target.value = ''; };
+  $('#hoClearAll').onclick = () => { askConfirm('確定要清除這一班的交接嗎？（日期、課務、級務、注意事項、勾選和留言都會清掉；代課密碼不變）', '清除', { danger: true }).then(okk => { if (!okk) return; state.handoff = { ...hoDefault(), _ok: true }; save(); hoEditDay = ''; hoRenderHomeBtn(); rerender(); }); };
+}
+
+/* ---- 代課老師模式（用代課密碼登入後） ---- */
+function openSubConsole() {
+  if (!isSubAuthed()) return;
+  subAt = Date.now();
+  const h = hoState(), today = dateKey();
+  openModal(`<button class="close" data-close>✕</button>
+    <h2>🧑‍🏫 代課老師模式${isMulti() ? ` <small class="cls-subj">${esc(classLabel(curClassObj()))}</small>` : ''}</h2>
+    <p class="sub">用代課密碼登入。這裡只能點名和看交接事項；其他設定要請導師用教師密碼。閒置 5 分鐘會自動登出。</p>
+    <div class="ho-sub-grid">
+      <button type="button" class="ho-sub-card" id="subAtt"><span>🙋</span><b>點名</b><small>標記今天請假、遲到的同學</small></button>
+      <button type="button" class="ho-sub-card" id="subHo"><span>📋</span><b>交接事項</b><small>${hoHasRange(h) ? `代課期間 ${esc(hoDateText(h.from))} ～ ${esc(hoDateText(h.to))}` : '老師還沒設定代課期間'}</small></button>
+      <button type="button" class="ho-sub-card" id="subTasks"><span>📕</span><b>作業檢查／每日任務</b><small>回到主畫面的作業／任務頁</small></button>
+    </div>
+    <p class="sub" style="margin-top:12px">${hoInRange(today) ? '今天在代課期間內。' : ''}${isMulti() && classList().length > 1 ? '要點別班的名，請先在首頁上方「⇄ 換班級」。' : ''}</p>
+    <div class="modal-actions"><button type="button" class="btn" id="subLogout">🔒 登出代課老師模式</button></div>`, { wide: true });
+  $('#subAtt').onclick = () => { closeModal(); openAttendance(today); };
+  $('#subHo').onclick = () => { closeModal(); openHandoff({}); };
+  $('#subTasks').onclick = () => { closeModal(); const b = $('[data-goto="tasks"]'); if (b) b.click(); };
+  $('#subLogout').onclick = () => { lockSub(); closeModal(); toast('🔒 已登出代課老師模式'); };
+}
+
+/* ---- 📋 交接事項：按鈕與事件 ---- */
+(function bindHandoff() {
+  const hb = $('#hoHomeBtn'); if (hb) hb.onclick = () => openHandoff({});
+  const ov = $('#hoOverlay'); if (ov) ov.addEventListener('click', e => { if (e.target === ov) closeHandoff(); });
+  // 這裡不先畫按鈕：state 還沒建立，之後 renderAll、tick 會更新
+})();
+
+
 function normalizeState(s) {
   {
     const d = defaults();
@@ -892,6 +1323,7 @@ function normalizeState(s) {
     if (!Array.isArray(merged.homework)) merged.homework = [];
     merged.attendance = normalizeAttendance(merged.attendance);
     merged.encourage = normalizeEncourage(merged.encourage);   // v1.23.0 💌 每日鼓勵卡（全校共用）
+    merged.handoff = { ...normalizeHandoff(merged.handoff), _ok: true };   // v1.24.0 📋 交接事項（每班各自）
     if (!parseExamUrl(merged.settings.examUrl).ok) merged.settings.examUrl = d.settings.examUrl;
     merged.settings.examBtn = merged.settings.examBtn !== false;
     // v1.14.0 🧩 應用中心：舊資料沒有 apps → 用監考設定建立（監考是第一個內建應用）
@@ -1204,14 +1636,14 @@ function ctSchoolCal(el) { scalMount(el, 'sc'); }
  * 全部共用：校名、學年學期、作息時間、週課表（含班級標記）、臨時調課、倒數日、📅 學校行事曆的設定與活動、
  *           天氣、環境音、我的音樂、備份設定、密碼、主題。
  */
-const CLASS_KEYS = ['students', 'done', 'contact', 'homework', '_hwMigrated', 'forest', 'log', 'taskDefs', 'attendance', 'redemptions', 'coinManual', 'coinDaily', 'scalPicks'];
+const CLASS_KEYS = ['students', 'done', 'contact', 'homework', '_hwMigrated', 'forest', 'log', 'taskDefs', 'attendance', 'redemptions', 'coinManual', 'coinDaily', 'scalPicks', 'handoff'];
 const CLASS_SETTINGS = ['className', 'maxSeat', 'vacant', 'names', 'announcement'];
 const CLASS_UI = ['widgetTask', 'pageTask'];
 const clone = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
 function freshClassData(name, { maxSeat = 20, vacant = [], taskDefs } = {}) {
   return {
     students: {}, done: {}, contact: {}, homework: [], _hwMigrated: true, attendance: {},
-    redemptions: [], coinManual: [], coinDaily: {}, scalPicks: [],
+    redemptions: [], coinManual: [], coinDaily: {}, scalPicks: [], handoff: hoDefault(),
     forest: { level: 1, points: 0 }, log: [],
     taskDefs: clone(taskDefs || defaults().taskDefs),
     settings: { className: String(name || ''), maxSeat: Number(maxSeat) || 20, vacant: [...(vacant || [])], names: {}, announcement: '' },
@@ -1242,6 +1674,7 @@ function putClassData(st, data) {
   if (!Array.isArray(st.homework)) st.homework = [];
   if (!Array.isArray(st.log)) st.log = [];
   st.scalPicks = normalizeScalPicks(st.scalPicks);
+  st.handoff = { ...normalizeHandoff(st.handoff), _ok: true };
   if (!Array.isArray(st.taskDefs)) st.taskDefs = f.taskDefs;
   st.forest = { level: 1, points: 0, ...(st.forest || {}) };
   if (!Array.isArray(st.settings.vacant)) st.settings.vacant = [];
@@ -1874,7 +2307,7 @@ document.addEventListener('click', e => {
 });
 // 新學年：每一班的學生資料都清空，班級清單、週課表與班級標記保留
 function newYearReset() {
-  const clear = () => ({ students: {}, done: {}, contact: {}, homework: [], log: [], attendance: {}, forest: { level: 1, points: 0 }, redemptions: [], coinManual: [], coinDaily: {}, scalPicks: [] });
+  const clear = () => ({ students: {}, done: {}, contact: {}, homework: [], log: [], attendance: {}, forest: { level: 1, points: 0 }, redemptions: [], coinManual: [], coinDaily: {}, scalPicks: [], handoff: hoDefault() });
   Object.assign(state, clear(), { ttOverrides: {} });
   Object.assign(state.settings, { names: {}, vacant: [], schoolYear: '', semester: '' });
   classList().forEach(c => {
@@ -1996,7 +2429,7 @@ let attBrush = 'sick';
 function attDateLabel(dk) { return hwDateLabel(dk); }
 function openAttendance(dk) {
   if (!state.settings.setupDone) return openSetup();
-  if (!isAuthed()) { _afterUnlock = () => openAttendance(dk); return teacherOpen('unlock'); }
+  if (!canTakeAttendance()) { _afterUnlock = () => openAttendance(dk); _subUnlockAtt = true; return teacherOpen('unlock'); }
   dk = dk || dateKey();
   const cc = isMulti() ? curClassObj() : null;
   openModal(`<button class="close" data-close>✕</button>
@@ -2399,6 +2832,7 @@ $('#weekBtn') && ($('#weekBtn').onclick = () => openModal(`<button class="close"
   ${weekTableHTML()}`, { wide: true }));
 $('#adjustBtn') && ($('#adjustBtn').onclick = () => openAdjustModal());
 let _afterUnlock = null;
+let _subUnlockAtt = false;   // v1.24.0：這次登入是為了點名（代課密碼登入後可以直接去點名）
 function openAdjustModal(initDate) {
   if (!state.settings.setupDone) return openSetup();
   if (!isAuthed()) {
@@ -2684,6 +3118,7 @@ function tick() {
   const hh = pad(d.getHours()), mm = pad(d.getMinutes()), ss = pad(d.getSeconds());
   $('#bigClock').innerHTML = `${hh}:${mm}<span>${ss}</span>`;
   updateLockUI();
+  try { updateSubUI(); hoRenderHomeBtn(); } catch (e) {}
   const hinf = dayInfo(d);
   $('#wDate').textContent = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日　星期${WEEK[d.getDay()]}` + (hinf.type === 'off' ? `　🎌 ${hinf.name}` : hinf.type === 'work' ? `　⚠️ ${hinf.src === 'national' ? '補班' : hinf.name}` : '');
   try { checkAutoSwitch(d); } catch (e) { console.warn(e); }
@@ -5183,6 +5618,7 @@ let authAt = 0;
 const isAuthed = () => !!state.settings.pwHash && sessionStorage.getItem('jl-auth') === state.settings.pwHash && Date.now() - authAt < AUTH_IDLE;
 function setAuth() { sessionStorage.setItem('jl-auth', state.settings.pwHash); authAt = Date.now(); updateLockUI(); }
 function lockNow() { sessionStorage.removeItem('jl-auth'); authAt = 0; updateLockUI(); }
+function subTouch() { if (isSubAuthed()) subAt = Date.now(); }
 function touchAuth() { if (isAuthed()) authAt = Date.now(); }
 let wasAuthed = false;
 function updateLockUI() {
@@ -5205,6 +5641,14 @@ function updateLockUI() {
 ['click', 'keydown', 'input'].forEach(ev => document.addEventListener(ev, e => {
   if (e.target.closest?.('#modal, #contactForm, #cdForm, #contactList, #cdList')) touchAuth();
 }, true));
+['click', 'keydown', 'input'].forEach(ev => document.addEventListener(ev, () => subTouch(), true));
+// 代課老師模式閒置太久：關掉代課老師打開的點名或代課老師模式畫面
+let wasSub = false;
+setInterval(() => {
+  const on = isSubAuthed();
+  if (wasSub && !on) { lockSub(); if (!$('#modal').classList.contains('hidden') && ($('#subAtt') || $('.att-top'))) closeModal(); toast('🔒 代課老師模式閒置 5 分鐘，已自動登出'); }
+  wasSub = on;
+}, 5000);
 
 /* ---------------- 初次設定 ---------------- */
 function parseVacant(str) {
@@ -5354,16 +5798,25 @@ function teacherOpen(tab, focusSel) {
     openConsole(tab); if (focusSel) setTimeout(() => { const f = $(focusSel); if (f) { f.focus(); f.select?.(); } }, 80); };
   if (!state.settings.setupDone) return openSetup();
   if (isAuthed()) return go();
+  if (isSubAuthed() && tab !== 'unlock') { _afterUnlock = null; return openSubConsole(); }   // v1.24.0 代課老師模式
   openModal(`<button class="close" data-close>✕</button>
-    <h2>🔒 教師控制台</h2><p class="sub">請輸入教師密碼</p>
+    <h2>🔒 教師控制台</h2><p class="sub">請輸入教師密碼${hoSubHash() ? '（代課老師請輸入代課密碼）' : ''}</p>
     <form id="loginForm"><div class="field"><input id="lPw" type="password" autofocus autocomplete="current-password"></div>
     <div class="err" id="lErr"></div>
     <div class="modal-actions"><button class="primary" type="submit">登入</button></div></form>
     <p class="sub" style="margin-top:14px;font-size:12px">忘記密碼？只能在「這台電腦的瀏覽器」清除網站資料後重新設定（會清空班級資料，建議平時先匯出備份）。</p>`, { onClose: () => { _afterUnlock = null; } });
   $('#loginForm').onsubmit = async e => {
     e.preventDefault();
-    if (await hashPw($('#lPw').value) === state.settings.pwHash) {
-      setAuth(); go();
+    const typed = await hashPw($('#lPw').value);
+    if (typed === state.settings.pwHash) {
+      lockSub(); setAuth(); go();
+    } else if (hoSubHash() && typed === hoSubHash()) {
+      // v1.24.0 代課密碼：只打開代課老師模式；如果是點名要求登入，登入後直接去點名
+      setSubAuth();
+      const fn = _afterUnlock; _afterUnlock = null;
+      closeModal();
+      if (fn && tab === 'unlock' && _subUnlockAtt) fn(); else openSubConsole();
+      _subUnlockAtt = false;
     } else { $('#lErr').textContent = '密碼錯誤'; $('#lPw').select(); }
   };
 }
@@ -5371,7 +5824,7 @@ function teacherOpen(tab, focusSel) {
 let consoleTab = 'basic';
 function openConsole(tab) {
   if (tab) consoleTab = tab;
-  const tabs = [['basic', '基本資料'], ['classes', '班級管理'], ['seats', '座號與名單'], ['timetable', '週課表'], ['schedule', '作息時間'], ['holiday', '🎌 假日'], ['scal', '📅 學校行事曆'], ['tasks', '每日任務'], ['points', '加扣金幣／兌換'], ['apps', '🧩 應用中心'], ['enc', '💌 鼓勵卡'], ['data', '資料管理'], ['notes', '📜 更新紀錄']];
+  const tabs = [['basic', '基本資料'], ['classes', '班級管理'], ['seats', '座號與名單'], ['timetable', '週課表'], ['schedule', '作息時間'], ['holiday', '🎌 假日'], ['scal', '📅 學校行事曆'], ['tasks', '每日任務'], ['points', '加扣金幣／兌換'], ['apps', '🧩 應用中心'], ['enc', '💌 鼓勵卡'], ['handoff', '📋 交接事項' + hoBadgeHTML()], ['data', '資料管理'], ['notes', '📜 更新紀錄']];
   openModal(`<button class="close" data-close>✕</button>
     <h2>🛠️ 教師控制台</h2><p class="sub">TEACHER CONSOLE・修改後按「儲存」立即生效</p>
     ${isMulti() && classList().length > 1 ? `<div class="ct-class"><span>目前班級</span><select id="ctClassSel">${classList().map(c => `<option value="${esc(c.id)}"${c.id === state.curClass ? ' selected' : ''}>${esc(classLabel(c))}</option>`).join('')}</select><small>名單、公告、每日任務、加扣金幣都是改這一班</small></div>` : ''}
@@ -5380,7 +5833,7 @@ function openConsole(tab) {
   $$('[data-ct]').forEach(b => b.onclick = () => openConsole(b.dataset.ct));
   const sel = $('#ctClassSel');
   if (sel) sel.onchange = () => { switchClass(sel.value); openConsole(consoleTab); };
-  ({ basic: ctBasic, classes: ctClasses, seats: ctSeats, timetable: ctTimetable, schedule: ctSchedule, holiday: ctHoliday, scal: ctSchoolCal, tasks: ctTasks, points: ctPoints, apps: ctApps, enc: ctEncourage, data: ctData, notes: ctNotes })[consoleTab]($('#ctBody'));
+  ({ basic: ctBasic, classes: ctClasses, seats: ctSeats, timetable: ctTimetable, schedule: ctSchedule, holiday: ctHoliday, scal: ctSchoolCal, tasks: ctTasks, points: ctPoints, apps: ctApps, enc: ctEncourage, handoff: ctHandoff, data: ctData, notes: ctNotes })[consoleTab]($('#ctBody'));
 }
 
 function ctBasic(el) {
@@ -6580,6 +7033,7 @@ document.addEventListener('keydown', e => {
     if (isExamOpen()) return;   // 監考中不要用 Esc 關東西
     if (isZoomMode()) { setZoomMode(false); return; }
     if (encIsOpen()) { closeEncourage(); return; }
+    if (hoIsOpen()) { closeHandoff(); return; }
     if (!$('#modal').classList.contains('hidden') && !celebrateQueue.running) closeModal();
   }
 });
@@ -6949,6 +7403,7 @@ document.addEventListener('click', e => {
 
 /* ---------------- 啟動 ---------------- */
 function renderAll() {
+  try { hoRenderHomeBtn(); updateHoBadge(); } catch (e) {}
   renderHeader(); renderSchedule(); renderContact(); renderCountdowns(); renderTaskWidget(); renderCritters(); renderAppButtons(); renderTimerStyle();
   const active = $('.page.active')?.dataset.page; if (active) renderPage(active);
 }
@@ -6979,8 +7434,8 @@ setTimeout(() => { try { refreshMusicAvail(); } catch (_) {} }, 400);
  *   次版號：新增功能
  *   修正號：小修正、調整外觀
  */
-const APP_VERSION = '1.23.0';
-const APP_UPDATED = '2026-12-10';
+const APP_VERSION = '1.24.0';
+const APP_UPDATED = '2026-12-13';
 (function showVersion() {
   const el = document.getElementById('appVer');
   if (el) { el.textContent = `v${APP_VERSION}`; el.title = `班級儀表板 v${APP_VERSION}（更新於 ${APP_UPDATED}）`; }
@@ -6993,6 +7448,14 @@ const APP_UPDATED = '2026-12-10';
  * 不一樣就跳出一次「🆕 這次更新了什麼」，按「知道了」才記住。
  */
 const RELEASE_NOTES = [
+  { v: '1.24.0', d: '2026-12-13',
+    add: [
+      '📋 交接事項：老師出差前，在「教師控制台 → 📋 交接事項」設定代課開始日和結束日，每一天上課日會自動列出節次、時間和科目，可以寫下進度或要做的事；另外有級務清單（預設：早自習、點名、午餐、打掃、聯絡簿、收通知單、放學路隊，可以修改）和注意事項。可以把某一天的節次進度複製到另一天。',
+      '代課期間內，首頁中間「現在時間」下面會出現「📋 今天的交接事項」。代課老師打開就能看到當天的課和級務，可以勾選完成、留言給導師；不用密碼。導師之後在控制台看留言，沒看過的會有數字提醒。期間過了按鈕會隱藏，內容保留。',
+      '🧑‍🏫 代課密碼：老師可以另外設定一組代課密碼。代課老師在「教師控制台」輸入代課密碼，會進入「代課老師模式」，只能點名、看交接事項、到作業／任務頁。',
+      '🖨️ 交接事項可以列印或存成 PDF（淺色、A4、一天一段）。也可以「匯出交接檔／匯入交接檔」，在家寫好再帶到教室電腦。'
+    ],
+    change: ['代課期間內，💌 每日鼓勵卡不會自動跳出（還是可以用 💌 按鈕打開），讓代課老師先看到交接事項。'], remove: [], fix: [] },
   { v: '1.23.0', d: '2026-12-10',
     add: [
       '💌 每日鼓勵卡：每天第一次打開儀表板時，會跳出一張蓋著的粉紫色卡片，點一下（或按 Enter／空白鍵）翻開，看到一句鼓勵的名人佳句和作者。翻開後可以「🎲 再抽一張」或「關閉」。內建 60 句適合小朋友的佳句。',
@@ -7202,7 +7665,7 @@ function ctNotes(el) {
 wnTimer = setTimeout(maybeShowWhatsNew, 1200);
 // 測試用 hook（正式畫面不依賴）
 if (typeof globalThis !== 'undefined') {
-  globalThis.__jlTest = { ENC_QUOTES, ENC_REPEAT_DAYS, normalizeEncourage, encPool, encAllQuotes, encPick, encTodayQuote, encPetEmoji, openEncourage, closeEncourage, encFlip, encIsOpen, maybeShowEncourage, encBusy, encShownDate, ctEncourage,
+  globalThis.__jlTest = { normalizeHandoff, hoState, hoDays, hoInRange, hoPeriods, hoCopyDay, hoAddMsg, hoUnread, openHandoff, closeHandoff, hoIsOpen, hoRenderHomeBtn, hoPrintHTML, printHandoff, hoExportObj, hoParseFile, hoImportText, ctHandoff, isSubAuthed, openSubConsole, lockSub, canTakeAttendance, HO_DUTY_DEFAULTS, ENC_QUOTES, ENC_REPEAT_DAYS, normalizeEncourage, encPool, encAllQuotes, encPick, encTodayQuote, encPetEmoji, openEncourage, closeEncourage, encFlip, encIsOpen, maybeShowEncourage, encBusy, encShownDate, ctEncourage,
     goto, renderWeekPlanner, renderTasksPage, weekdaysOf, weekRangeLabel, ensureWeekDraft, copyWeekLines, applyWeekPlan, applyTheme, THEMES,
     getWeekDraft: () => weekDraft,
     VoiceFilter: window.VoiceFilter,

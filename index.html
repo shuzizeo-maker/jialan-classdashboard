@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
 <link rel="icon" href="images/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" sizes="180x180">
-<link rel="stylesheet" href="css/style.css?v=1.23.0">
+<link rel="stylesheet" href="css/style.css?v=1.24.0">
 </head>
 <body>
 
@@ -160,7 +160,10 @@
           <div class="tool-body" data-body="clock">
             <div class="big-clock" id="bigClock">00:00<span>:00</span></div>
             <div class="clock-sub" id="clockSub"></div>
-            <button type="button" class="enc-reopen" id="encReopen" title="再看一次今天的鼓勵卡">💌 今天的鼓勵卡</button>
+            <div class="clock-btns">
+              <button type="button" class="enc-reopen" id="encReopen" title="再看一次今天的鼓勵卡">💌 今天的鼓勵卡</button>
+              <button type="button" class="ho-home-btn" id="hoHomeBtn" style="display:none" title="代課老師：看看今天要做什麼">📋 今天的交接事項</button>
+            </div>
           </div>
           <div class="tool-body hidden" data-body="timer">
             <div class="big-clock" id="timerDisp">05:00</div>
@@ -479,6 +482,11 @@
   </div>
 </div>
 
+<!-- ===== 📋 交接事項（v1.24.0） ===== -->
+<div id="hoOverlay" class="ho-overlay" style="display:none" role="dialog" aria-modal="true" aria-label="交接事項">
+  <div class="ho-card" id="hoBody"></div>
+</div>
+
 <!-- ===== 對話框 ===== -->
 <div id="modal" class="modal hidden">
   <div class="modal-card glass" id="modalCard"></div>
@@ -487,6 +495,6 @@
 
 <script src="js/species.js"></script>
 <script src="js/voiceFilter.js"></script>
-<script src="js/app.js?v=1.23.0"></script>
+<script src="js/app.js?v=1.24.0"></script>
 </body>
 </html>
