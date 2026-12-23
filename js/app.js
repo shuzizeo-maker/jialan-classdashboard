@@ -955,7 +955,8 @@ function hoPeriods(dk) {
   const d = dkDate(dk);
   return todaySchedule(d).map((r, i) => ({
     key: 'p:' + (r.slot || r.name || ('x' + i)), name: r.name || '', subject: r.subject || '', start: r.start || '', end: r.end || '',
-    cls: r.classId && isMulti() && classById(r.classId) ? classById(r.classId).name : ''
+    cls: r.classId && isMulti() && classById(r.classId) ? classById(r.classId).name : '',
+    alt: r._ov ? '' : (r.alt || '')
   }));
 }
 const hoPNote = (dk, key, h = hoState()) => (h.pnotes[dk] && h.pnotes[dk][key]) || '';
@@ -1090,7 +1091,7 @@ function renderHandoffView() {
           return `<div class="ho-period${hoChecked(dk, p.key) ? ' done' : ''}">
             ${hoCheckBtn(dk, p.key, p.name)}
             <div class="ho-ptime"><b>${esc(p.name)}</b><small>${esc(p.start)}${p.end ? '–' + esc(p.end) : ''}</small></div>
-            <div class="ho-psub">${p.subject ? esc(p.subject) : '<span class="ho-muted">—</span>'}${p.cls ? ` <small>${esc(p.cls)}</small>` : ''}</div>
+            <div class="ho-psub">${p.subject ? esc(p.subject) : '<span class="ho-muted">—</span>'}${ttAltTag(p.alt)}${p.cls ? ` <small>${esc(p.cls)}</small>` : ''}</div>
             <div class="ho-pnote">${note ? esc(note).replace(/\n/g, '<br>') : '<span class="ho-muted">（沒有特別交代）</span>'}
               <button type="button" class="ho-msgbtn" data-ho-msgitem="${esc(p.key)}" data-ho-msgtext="${esc(p.name + (p.subject ? '・' + p.subject : ''))}" title="針對這一節留言">💬</button></div>
           </div>`; }).join('')}</div>` : '<p class="ho-empty">這一天沒有排課。</p>'}</section>` : ''}
@@ -1150,7 +1151,7 @@ function hoPrintHTML() {
     return `<section class="hop-day"><h2>${esc(dk.slice(0, 4))} 年 ${esc(hoDateText(dk))}</h2>
       ${hopDutyLine(dk, dplan)}
       <table class="hop-table"><thead><tr><th style="width:7%">完成</th><th style="width:14%">節次</th><th style="width:15%">時間</th><th style="width:16%">科目</th><th>進度／要做的事</th></tr></thead><tbody>
-      ${pers.length ? pers.map(p => `<tr><td class="hop-c">${hoChecked(dk, p.key) ? '☑' : '☐'}</td><td>${esc(p.name)}</td><td>${esc(p.start)}${p.end ? '–' + esc(p.end) : ''}</td><td>${esc(p.subject)}${p.cls ? `<br><small>${esc(p.cls)}</small>` : ''}</td><td>${esc(hoPNote(dk, p.key)).replace(/\n/g, '<br>')}</td></tr>`).join('') : '<tr><td colspan="5">（沒有排課）</td></tr>'}
+      ${pers.length ? pers.map(p => `<tr><td class="hop-c">${hoChecked(dk, p.key) ? '☑' : '☐'}</td><td>${esc(p.name)}</td><td>${esc(p.start)}${p.end ? '–' + esc(p.end) : ''}</td><td>${esc(p.subject)}${p.alt ? `<br><small>（${ttParityName(p.alt)}）</small>` : ''}${p.cls ? `<br><small>${esc(p.cls)}</small>` : ''}</td><td>${esc(hoPNote(dk, p.key)).replace(/\n/g, '<br>')}</td></tr>`).join('') : '<tr><td colspan="5">（沒有排課）</td></tr>'}
       </tbody></table>
       <h3>級務</h3>
       ${duties.length ? `<ul class="hop-duties">${duties.map(d => `<li>${hoChecked(dk, d.id) ? '☑' : '☐'} ${esc(d.text)}${d.when !== 'daily' ? '（只有這一天）' : ''}</li>`).join('')}</ul>` : '<p>（沒有級務）</p>'}
@@ -1229,7 +1230,7 @@ function ctHandoff(el) {
     ${days.length ? `<h4 class="ho-h4">📚 每天的課務（進度／要做的事）</h4>
     <div class="ho-ct-days" id="hoCtDays">${days.map(d => `<button type="button" class="ho-day${d === dk ? ' active' : ''}" data-ho-ctday="${d}">${esc(hoDateText(d))}${Object.keys(h.pnotes[d] || {}).length ? '<small>已寫</small>' : ''}</button>`).join('')}</div>
     <div class="ho-ct-copy"><span>把</span><select id="hoCopyFrom">${dayOpts(dk)}</select><span>的節次進度複製到</span><select id="hoCopyTo">${dayOpts(days.find(d => d > dk) || dk)}</select><button type="button" class="btn" id="hoCopyGo">複製</button></div>
-    <div class="ho-ct-periods">${hoPeriods(dk).map(p => `<div class="ho-ct-period"><div class="ho-ptime"><b>${esc(p.name)}</b><small>${esc(p.start)}${p.end ? '–' + esc(p.end) : ''}</small></div><div class="ho-psub">${p.subject ? esc(p.subject) : '<span class="ho-muted">—</span>'}</div>
+    <div class="ho-ct-periods">${hoPeriods(dk).map(p => `<div class="ho-ct-period"><div class="ho-ptime"><b>${esc(p.name)}</b><small>${esc(p.start)}${p.end ? '–' + esc(p.end) : ''}</small></div><div class="ho-psub">${p.subject ? esc(p.subject) : '<span class="ho-muted">—</span>'}${ttAltTag(p.alt)}</div>
         <textarea rows="2" maxlength="1000" data-ho-pnote="${esc(p.key)}" placeholder="進度／要做的事，例如：上到第 5 課，習作第 12 頁">${esc(hoPNote(dk, p.key))}</textarea></div>`).join('') || '<p class="sub">這一天沒有排課。</p>'}</div>` : ''}
     <h4 class="ho-h4">🧹 級務</h4>
     <p class="sub">代課老師會看到可以勾選的清單。「每天」的項目每天都會出現；也可以只放在某一天。</p>
@@ -1678,6 +1679,420 @@ function ctDuty(el) {
   $('#dutyOwedAddGo').onclick = () => { const s = Number($('#dutyOwedAdd').value); if (s) { dutyOwedSet([...d.owed, s]); renderHeader(); ctDuty(el); } };
 }
 
+/* ---------------- 📱 問卷 QR Code（v1.26.0） ----------------
+ * 老師存幾個網址（標題、網址、截止日期），首頁「現在時間」那一欄的右邊顯示小 QR Code，點一下放大成投影用的大畫面。
+ * QR Code 由 js/qrcode.js（Kazuhiko Arase 的 qrcode-generator，MIT 授權）在這台電腦上產生，不用網路、不用外部服務。
+ * 多班級：每班各自一份（state.qr，在 CLASS_KEYS 裡），跟著備份和匯出。
+ * 截止：截止日期當天（台北日期）還算有效；隔天起自動收起來（首頁和跑馬燈不顯示），控制台裡標「已過期」，可以延長截止日或刪除。
+ * 新學年：問卷連結全部清掉（問卷通常是當學期的事，而且多半已經過期）。
+ * 完成紀錄：每個連結記「已填」的座號（done），只算名單上的座號。
+ */
+const QR_MAX_LINKS = 20;
+const QR_TITLE_MAX = 40;
+const QR_URL_MAX = 1000;
+const QR_DK = /^\d{4}-\d{2}-\d{2}$/;
+function qrDefault() { return { links: [] }; }
+function qrValidUrl(u) {
+  u = String(u || '').trim();
+  if (!u || u.length > QR_URL_MAX || /\s/.test(u)) return '';
+  if (!/^https?:\/\//i.test(u)) {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(u)) return '';          // javascript:、data:、ftp: 等都不行
+    if (/^[\w-]+(\.[\w-]+)+([\/?#].*)?$/.test(u)) u = 'https://' + u;   // 只打了網域（例如 forms.gle/xxxx）就補上 https://
+    else return '';
+  }
+  try { const x = new URL(u); if (!/^https?:$/.test(x.protocol) || !x.hostname) return ''; if (/[^\x21-\x7e]/.test(u)) u = x.href; } catch (e) { return ''; }   // 網址裡有中文時，轉成 %E5… 的形式，手機掃到才不會變亂碼
+  return u;
+}
+function normalizeQr(q) {
+  const o = qrDefault();
+  if (!q || typeof q !== 'object' || !Array.isArray(q.links)) return o;
+  const ids = new Set();
+  q.links.forEach(l => {
+    if (!l || typeof l !== 'object' || o.links.length >= QR_MAX_LINKS) return;
+    const url = qrValidUrl(l.url);
+    if (!url) return;
+    let id = typeof l.id === 'string' && /^[\w-]{1,24}$/.test(l.id) ? l.id : 'q' + uid();
+    while (ids.has(id)) id = 'q' + uid();
+    ids.add(id);
+    o.links.push({
+      id, url,
+      title: String(l.title || '').trim().slice(0, QR_TITLE_MAX) || '問卷',
+      deadline: QR_DK.test(l.deadline) && !isNaN(dkDate(l.deadline)) ? l.deadline : '',
+      marquee: l.marquee !== false,
+      done: [...new Set((Array.isArray(l.done) ? l.done : []).map(Number).filter(n => Number.isInteger(n) && n >= 1 && n <= 999))].sort((a, b) => a - b),
+      created: QR_DK.test(l.created) ? l.created : ''
+    });
+  });
+  return o;
+}
+function qrState() {
+  if (!state.qr || typeof state.qr !== 'object' || !state.qr._ok) state.qr = { ...normalizeQr(state.qr), _ok: true };
+  return state.qr;
+}
+const qrExpired = (l, today = dateKey()) => !!l.deadline && l.deadline < today;
+// 首頁要顯示的連結：沒過期的，截止日近的排前面，沒有截止日的排最後
+function qrActive(today = dateKey()) {
+  return qrState().links.filter(l => !qrExpired(l, today)).sort((a, b) => (a.deadline || '9999') < (b.deadline || '9999') ? -1 : (a.deadline || '9999') > (b.deadline || '9999') ? 1 : 0);
+}
+const qrMD = dk => dk ? `${+dk.slice(5, 7)}/${+dk.slice(8, 10)}` : '';
+function qrDeadlineText(l, today = dateKey()) {
+  if (!l.deadline) return '沒有截止日';
+  if (l.deadline < today) return `已過期（截止 ${qrMD(l.deadline)}）`;
+  if (l.deadline === today) return `今天截止（${qrMD(l.deadline)}）`;
+  const left = Math.round((dkDate(l.deadline) - dkDate(today)) / 86400000);
+  return `截止 ${qrMD(l.deadline)}（剩 ${left} 天）`;
+}
+// 完成進度：只算目前名單上的座號
+function qrProgress(l) {
+  const seats = activeSeats(), done = new Set(l.done || []);
+  const fin = seats.filter(s => done.has(s)), miss = seats.filter(s => !done.has(s));
+  return { total: seats.length, done: fin, missing: miss };
+}
+function qrToggleDone(id, seat) {
+  const l = qrState().links.find(x => x.id === id); if (!l) return false;
+  seat = Number(seat); if (!activeSeats().includes(seat)) return false;
+  const i = l.done.indexOf(seat);
+  if (i >= 0) l.done.splice(i, 1); else { l.done.push(seat); l.done.sort((a, b) => a - b); }
+  save();
+  return true;
+}
+// 產生 QR Code（錯誤更正等級 M）；回傳 { n, dark(r,c) } 或 null
+const qrCache = new Map();
+function qrMake(text) {
+  if (typeof qrcode !== 'function' || !text) return null;
+  if (qrCache.has(text)) return qrCache.get(text);
+  let r = null;
+  try { const q = qrcode(0, 'M'); q.addData(text, 'Byte'); q.make(); r = q; } catch (e) { r = null; }
+  if (qrCache.size > 40) qrCache.clear();
+  qrCache.set(text, r);
+  return r;
+}
+// 畫到 canvas（含 4 格白邊），整數倍放大，邊緣清楚
+function qrDrawCanvas(cv, text, px) {
+  const q = qrMake(text); if (!q || !cv) return false;
+  const n = q.getModuleCount(), quiet = 4, total = n + quiet * 2;
+  const cell = Math.max(1, Math.floor(px / total)), size = cell * total;
+  cv.width = size; cv.height = size;
+  const ctx = cv.getContext('2d'); if (!ctx) return false;
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = '#000000';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) ctx.fillRect((c + quiet) * cell, (r + quiet) * cell, cell, cell);
+  cv.style.width = size + 'px'; cv.style.height = size + 'px';
+  return true;
+}
+const qrFileSafe = s => String(s || '問卷').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) || '問卷';
+// 下載 PNG：標題、QR Code、截止日（可以貼到聯絡簿、通知單）
+function qrPngCanvas(l) {
+  const q = qrMake(l.url); if (!q) return null;
+  const n = q.getModuleCount(), quiet = 4, cell = 12, qs = (n + quiet * 2) * cell;
+  const W = Math.max(qs + 80, 640), titleFont = 44, subFont = 32;
+  const titleLines = [];
+  { let cur = ''; for (const ch of String(l.title)) { if ((cur + ch).length > 14 && cur) { titleLines.push(cur); cur = ch; } else cur += ch; } if (cur) titleLines.push(cur); }
+  const top = 40 + titleLines.length * (titleFont + 10) + 10;
+  const sub = l.deadline ? `截止：${l.deadline.slice(0, 4)}/${qrMD(l.deadline)}（${hoWd(l.deadline)}）` : '';
+  const H = top + qs + (sub ? subFont + 50 : 40);
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d'); if (!ctx) return null;
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#111111'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  ctx.font = `bold ${titleFont}px "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif`;
+  titleLines.forEach((t, i) => ctx.fillText(t, W / 2, 40 + i * (titleFont + 10)));
+  const x0 = Math.round((W - qs) / 2);
+  ctx.fillStyle = '#000000';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) ctx.fillRect(x0 + (c + quiet) * cell, top + (r + quiet) * cell, cell, cell);
+  if (sub) { ctx.fillStyle = '#111111'; ctx.font = `bold ${subFont}px "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif`; ctx.fillText(sub, W / 2, top + qs + 16); }
+  return cv;
+}
+function qrDownloadPng(id) {
+  const l = qrState().links.find(x => x.id === id); if (!l) return false;
+  const cv = qrPngCanvas(l); if (!cv) { toast('⚠️ QR Code 產生失敗'); return false; }
+  const name = `QR-${qrFileSafe(l.title)}.png`;
+  try {
+    const url = cv.toDataURL('image/png');
+    if (inIframe()) { qrShowPngFallback(url, name); return true; }
+    const a = document.createElement('a'); a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    toast('⬇️ 已下載「' + name + '」');
+    return true;
+  } catch (e) { toast('⚠️ 這個瀏覽器不能下載圖片'); return false; }
+}
+// 嵌在 Google 協作平台等網頁裡時，下載常常被擋住：改成顯示圖片，請老師按右鍵另存
+function qrShowPngFallback(url, name) {
+  let ov = $('#qrPngOverlay');
+  if (!ov) { ov = document.createElement('div'); ov.id = 'qrPngOverlay'; ov.className = 'qr-png-overlay'; document.body.appendChild(ov); }
+  ov.innerHTML = `<div class="qr-png-card"><p>儀表板嵌在別的網頁裡時，下載可能被擋住。<br>請在圖片上<b>按右鍵 → 另存圖片</b>（建議檔名：${esc(name)}）。</p><img src="${url}" alt="${esc(name)}"><div><button type="button" class="primary" id="qrPngClose">關閉</button></div></div>`;
+  ov.style.display = 'flex';
+  $('#qrPngClose').onclick = () => { ov.style.display = 'none'; };
+  ov.onclick = e => { if (e.target === ov) ov.style.display = 'none'; };
+}
+// 用新分頁打開（跟閱讀成果牆一樣：被擋住時提醒允許彈出式視窗）
+function qrOpenLink(id) {
+  const l = qrState().links.find(x => x.id === id); if (!l) return false;
+  const url = qrValidUrl(l.url); if (!url) { toast('⚠️ 這個網址不正確'); return false; }
+  let w = null;
+  try { w = window.open(url, '_blank', 'noopener'); } catch (e) { w = null; }
+  if (w === null && typeof window.open === 'function') toast(`↗ 已用新分頁打開「${l.title}」。沒有看到新分頁的話，請允許這個網站開啟彈出式視窗`, 4500);
+  else toast(`↗ 已用新分頁打開「${l.title}」`);
+  return true;
+}
+// 跑馬燈：「📱 記得填問卷：標題（截止 12/20）」
+function qrAnnParts(today = dateKey()) {
+  if (!state.settings.setupDone) return [];
+  return qrActive(today).filter(l => l.marquee !== false).map(l => `📱 記得填問卷：${l.title}${l.deadline ? `（截止 ${qrMD(l.deadline)}）` : ''}`);
+}
+
+/* ---- 首頁的小 QR Code ---- */
+let qrHomeId = '';
+function qrRenderHome() {
+  const box = $('#qrHome'); if (!box) return;
+  const list = state.settings.setupDone ? qrActive() : [];
+  if (!list.length) { box.style.display = 'none'; box.innerHTML = ''; qrHomeId = ''; delete box.dataset.qrSig; return; }
+  let i = list.findIndex(l => l.id === qrHomeId); if (i < 0) i = 0;
+  const l = list[i]; qrHomeId = l.id;
+  // 內容沒變就不重畫（renderHeader 常常被呼叫，重畫會讓正在點的按鈕被換掉）
+  const sig = JSON.stringify([l.id, l.title, l.url, l.deadline, i, list.length, dateKey()]);
+  if (box.dataset.qrSig === sig && box.querySelector('#qrHomeBtn')) { box.style.display = ''; return; }
+  box.dataset.qrSig = sig;
+  box.style.display = '';
+  const multi = list.length > 1;
+  box.innerHTML = `
+    <button type="button" class="qr-home-btn" id="qrHomeBtn" title="點一下放大（投影用）" aria-label="放大問卷 QR Code：${esc(l.title)}"><canvas id="qrHomeCv"></canvas></button>
+    <div class="qr-home-title" title="${esc(l.title)}">${esc(l.title)}</div>
+    ${l.deadline ? `<div class="qr-home-dl${l.deadline === dateKey() ? ' today' : ''}">截止 ${qrMD(l.deadline)}</div>` : ''}
+    ${multi ? `<div class="qr-home-nav"><button type="button" data-qr-nav="-1" aria-label="上一個問卷">‹</button><span>${i + 1}/${list.length}</span><button type="button" data-qr-nav="1" aria-label="下一個問卷">›</button></div>` : ''}`;
+  qrDrawCanvas($('#qrHomeCv'), l.url, 150);
+  $('#qrHomeBtn').onclick = () => qrOpenBig(l.id);
+  $$('#qrHome [data-qr-nav]').forEach(b => b.onclick = e => { e.stopPropagation(); const k = list.length; qrHomeId = list[(i + Number(b.dataset.qrNav) + k) % k].id; qrRenderHome(); });
+}
+
+/* ---- 放大的畫面（投影用） ---- */
+const qrBig = { open: false, id: '' };
+const qrBigIsOpen = () => qrBig.open;
+function qrOpenBig(id) {
+  const ov = $('#qrBigOverlay'); if (!ov) return false;
+  const list = qrActive(); if (!list.length) return false;
+  qrBig.open = true; qrBig.id = list.some(l => l.id === id) ? id : list[0].id;
+  ov.style.display = 'flex';
+  qrRenderBig(true);
+  return true;
+}
+function qrCloseBig() { const ov = $('#qrBigOverlay'); if (ov) ov.style.display = 'none'; qrBig.open = false; }
+function qrRenderBig(force) {
+  const box = $('#qrBigBody'); if (!box || !qrBig.open) return;
+  const list = qrActive();
+  if (!list.length) { qrCloseBig(); return; }
+  let i = list.findIndex(l => l.id === qrBig.id); if (i < 0) i = 0;
+  const l = list[i]; qrBig.id = l.id;
+  const p = qrProgress(l), canTick = canTakeAttendance();
+  // 內容、權限、畫面大小都沒變就不重畫，避免每秒檢查時把正在點的按鈕換掉
+  const sig = JSON.stringify([l, i, list.length, p, canTick, isAuthed(), !!state.settings.attNames, activeSeats(), window.innerWidth, window.innerHeight, dateKey()]);
+  if (!force && box.dataset.qrSig === sig && box.querySelector('#qrBigClose')) return;
+  box.dataset.qrSig = sig;
+  const names = !!state.settings.attNames;
+  const seatLabel = s => `${pad(s)}${names && nameOf(s) ? ' ' + esc(nameOf(s)) : ''}`;
+  const px = Math.max(200, Math.min(560, Math.floor(Math.min(window.innerHeight - 330, window.innerWidth * 0.46))));
+  box.innerHTML = `
+    <button type="button" class="qr-big-x" id="qrBigClose" aria-label="關閉">✕</button>
+    <div class="qr-big-main">
+      <div class="qr-big-left">
+        <h2 class="qr-big-title">📱 ${esc(l.title)}</h2>
+        <p class="qr-big-dl${l.deadline && l.deadline === dateKey() ? ' today' : ''}">${esc(qrDeadlineText(l))}</p>
+        <div class="qr-big-cvwrap"><canvas id="qrBigCv"></canvas></div>
+        <p class="qr-big-hint">用手機或平板的相機對準 QR Code，就能打開問卷</p>
+        <div class="qr-big-btns">
+          <button type="button" class="primary" id="qrBigOpen">↗ 在新分頁打開</button>
+          ${isAuthed() ? '<button type="button" class="btn" id="qrBigPng">⬇️ 下載 QR 圖檔</button>' : ''}
+        </div>
+        ${list.length > 1 ? `<div class="qr-big-nav"><button type="button" data-qr-bignav="-1">‹ 上一個</button><span>${i + 1} / ${list.length}</span><button type="button" data-qr-bignav="1">下一個 ›</button></div>` : ''}
+      </div>
+      <div class="qr-big-right">
+        <h3>✅ 已填 <b>${p.done.length}</b>/${p.total}</h3>
+        <p class="qr-big-note">${canTick ? '點座號記錄「已填」，再點一次取消。' : '還沒填的座號：'} ${canTick ? '' : (p.missing.length ? p.missing.map(seatLabel).join('、') : '（全部都填好了 🎉）')}</p>
+        ${canTick ? `<div class="qr-seats">${activeSeats().map(s => `<button type="button" class="qr-seat${(l.done || []).includes(s) ? ' done' : ''}" data-qr-seat="${s}" aria-pressed="${(l.done || []).includes(s)}"><b>${pad(s)}</b>${names && nameOf(s) ? `<small>${esc(nameOf(s))}</small>` : ''}</button>`).join('')}</div>
+        <p class="qr-big-note">還沒填：${p.missing.length ? p.missing.map(seatLabel).join('、') : '（全部都填好了 🎉）'}</p>` : '<p class="qr-big-note qr-big-login">老師或代課老師登入後，可以在這裡點座號記錄誰填好了。</p>'}
+      </div>
+    </div>`;
+  qrDrawCanvas($('#qrBigCv'), l.url, px);
+  $('#qrBigClose').onclick = qrCloseBig;
+  $('#qrBigOpen').onclick = () => qrOpenLink(l.id);
+  const png = $('#qrBigPng'); if (png) png.onclick = () => qrDownloadPng(l.id);
+  $$('#qrBigBody [data-qr-bignav]').forEach(b => b.onclick = () => { const k = list.length; qrBig.id = list[(i + Number(b.dataset.qrBignav) + k) % k].id; qrRenderBig(); });
+  $$('#qrBigBody [data-qr-seat]').forEach(b => b.onclick = () => { if (!canTakeAttendance()) return; qrToggleDone(l.id, b.dataset.qrSeat); qrRenderBig(); qrRefreshConsole(); });
+}
+// 每秒檢查：換日（截止日過了要收起來）、資料改變時更新首頁和放大畫面
+let qrLastKey = '';
+function qrTickCheck() {
+  let key = '';
+  try { key = dateKey() + '|' + JSON.stringify(qrState().links) + '|' + state.settings.setupDone + '|' + canTakeAttendance() + '|' + !!state.settings.attNames + '|' + activeSeats().join(); } catch (e) { key = ''; }
+  if (key === qrLastKey) return;
+  qrLastKey = key;
+  try { qrRenderHome(); if (qrBig.open) qrRenderBig(); renderHeader(); } catch (e) {}
+}
+function qrRefreshConsole() { const b = $('#ctBody'); if (b && b.querySelector('.qr-ct') && typeof consoleTab !== 'undefined' && consoleTab === 'qr') ctQr(b); }
+
+/* ---- 教師控制台 → 📱 問卷 QR Code ---- */
+let qrEditId = '';
+function ctQr(el) {
+  const q = qrState(), today = dateKey();
+  const active = q.links.filter(l => !qrExpired(l, today)), expired = q.links.filter(l => qrExpired(l, today));
+  const canTick = true;
+  const card = l => {
+    const p = qrProgress(l), exp = qrExpired(l, today);
+    return `<div class="qr-card${exp ? ' expired' : ''}" data-qr-id="${esc(l.id)}">
+      <div class="qr-card-cv"><canvas data-qr-cv="${esc(l.id)}"></canvas></div>
+      <div class="qr-card-info">
+        <div class="qr-card-title">${esc(l.title)} ${exp ? '<span class="qr-badge exp">已過期</span>' : '<span class="qr-badge on">顯示中</span>'}</div>
+        <div class="qr-card-url" title="${esc(l.url)}">${esc(l.url)}</div>
+        <div class="qr-card-dl">${esc(qrDeadlineText(l, today))}${l.marquee === false ? '　·　跑馬燈不提醒' : ''}</div>
+        <div class="qr-card-prog">✅ 已填 <b>${p.done.length}</b>/${p.total}${p.missing.length ? `　還沒填：${p.missing.map(s => pad(s)).join('、')}` : (p.total ? '　全部都填好了 🎉' : '')}</div>
+        <div class="qr-seats qr-seats-ct">${activeSeats().map(s => `<button type="button" class="qr-seat${(l.done || []).includes(s) ? ' done' : ''}" data-qr-tick="${esc(l.id)}" data-seat="${s}" aria-pressed="${(l.done || []).includes(s)}" title="點一下記錄已填／取消"><b>${pad(s)}</b><small>${esc(nameOf(s)) || '&nbsp;'}</small></button>`).join('')}</div>
+        <div class="qr-card-btns">
+          ${exp ? '' : `<button type="button" class="btn" data-qr-show="${esc(l.id)}">🔍 放大顯示</button>`}
+          <button type="button" class="btn" data-qr-png="${esc(l.id)}">⬇️ 下載 PNG</button>
+          <button type="button" class="btn" data-qr-open="${esc(l.id)}">↗ 打開網址</button>
+          <button type="button" class="btn" data-qr-edit="${esc(l.id)}">✏️ 修改</button>
+          <button type="button" class="btn" data-qr-reset="${esc(l.id)}">↺ 清除已填紀錄</button>
+          <button type="button" class="btn danger" data-qr-del="${esc(l.id)}">🗑 刪除</button>
+        </div>
+        ${exp ? `<div class="qr-extend"><span>延長截止日：</span><input type="date" data-qr-ext="${esc(l.id)}" min="${today}"><button type="button" class="btn" data-qr-extgo="${esc(l.id)}">延長</button><button type="button" class="btn" data-qr-noend="${esc(l.id)}">改成沒有截止日</button></div>` : ''}
+        ${qrEditId === l.id ? qrFormHTML(l) : ''}
+      </div>
+    </div>`;
+  };
+  el.innerHTML = `<div class="qr-ct">
+    <p class="sub">把問卷（例如政府單位要求填的表單）的網址存起來，首頁「現在時間」那一欄的右邊會出現小 QR Code，點一下會放大，方便投影給全班掃描。QR Code 是在這台電腦上產生的，不用網路。</p>
+    <h4 class="ho-h4">➕ 新增問卷連結</h4>
+    ${qrEditId === 'new' || !qrEditId ? qrFormHTML(null) : `<button type="button" class="btn" id="qrNewBtn">➕ 新增問卷連結</button>`}
+    <h4 class="ho-h4">📋 進行中（${active.length}）</h4>
+    ${active.length ? active.map(card).join('') : '<p class="sub">目前沒有進行中的問卷。</p>'}
+    ${expired.length ? `<h4 class="ho-h4">⌛ 已過期（${expired.length}）</h4><p class="sub">截止日過了（台北日期）就會自動從首頁和跑馬燈收起來，資料還留著。可以延長截止日，或刪除。</p>${expired.map(card).join('')}` : ''}
+    <p class="sub">💾 問卷連結和已填紀錄每班各自一份，包含在備份和匯出裡。新學年會全部清掉。</p>
+  </div>`;
+  $$('#ctBody [data-qr-cv]').forEach(cv => { const l = q.links.find(x => x.id === cv.dataset.qrCv); if (l) qrDrawCanvas(cv, l.url, 132); });
+  const nb = $('#qrNewBtn'); if (nb) nb.onclick = () => { qrEditId = 'new'; ctQr(el); };
+  $$('#ctBody [data-qr-tick]').forEach(b => b.onclick = () => { qrToggleDone(b.dataset.qrTick, b.dataset.seat); ctQr(el); if (qrBig.open) qrRenderBig(); });
+  $$('#ctBody [data-qr-show]').forEach(b => b.onclick = () => { closeModal(); qrOpenBig(b.dataset.qrShow); });
+  $$('#ctBody [data-qr-png]').forEach(b => b.onclick = () => qrDownloadPng(b.dataset.qrPng));
+  $$('#ctBody [data-qr-open]').forEach(b => b.onclick = () => qrOpenLink(b.dataset.qrOpen));
+  $$('#ctBody [data-qr-edit]').forEach(b => b.onclick = () => { qrEditId = qrEditId === b.dataset.qrEdit ? '' : b.dataset.qrEdit; ctQr(el); });
+  $$('#ctBody [data-qr-del]').forEach(b => b.onclick = async () => { const l = q.links.find(x => x.id === b.dataset.qrDel); if (!l) return; if (!(await askConfirm(`確定刪除「${l.title}」？（已填紀錄也會一起刪掉）`, '刪除', { danger: true }))) return; q.links = q.links.filter(x => x.id !== l.id); save(); qrEditId = ''; ctQr(el); qrRenderHome(); renderHeader(); });
+  $$('#ctBody [data-qr-reset]').forEach(b => b.onclick = async () => { const l = q.links.find(x => x.id === b.dataset.qrReset); if (!l) return; if (!(await askConfirm(`要清除「${l.title}」的已填紀錄嗎？`, '清除'))) return; l.done = []; save(); ctQr(el); if (qrBig.open) qrRenderBig(); });
+  $$('#ctBody [data-qr-extgo]').forEach(b => b.onclick = () => {
+    const l = q.links.find(x => x.id === b.dataset.qrExtgo), inp = $(`[data-qr-ext="${b.dataset.qrExtgo}"]`); if (!l || !inp) return;
+    if (!QR_DK.test(inp.value) || inp.value < today) { toast('請選今天或之後的日期'); return; }
+    l.deadline = inp.value; save(); ctQr(el); qrRenderHome(); renderHeader(); toast('✅ 已延長截止日');
+  });
+  $$('#ctBody [data-qr-noend]').forEach(b => b.onclick = () => { const l = q.links.find(x => x.id === b.dataset.qrNoend); if (!l) return; l.deadline = ''; save(); ctQr(el); qrRenderHome(); renderHeader(); toast('✅ 已改成沒有截止日'); });
+  qrBindForm(el);
+}
+function qrFormHTML(l) {
+  const e = l || { title: '', url: '', deadline: '', marquee: true };
+  return `<div class="qr-form" data-qr-form="${l ? esc(l.id) : 'new'}">
+    <label class="field"><span>標題</span><input type="text" id="qrFTitle" maxlength="${QR_TITLE_MAX}" value="${esc(e.title)}" placeholder="例如：學生健康問卷"></label>
+    <label class="field qr-form-url"><span>網址（http:// 或 https:// 開頭）</span><input type="text" id="qrFUrl" maxlength="${QR_URL_MAX}" value="${esc(e.url)}" placeholder="例如：https://forms.gle/xxxxxxxx"></label>
+    <label class="field"><span>截止日期（可以不填；截止日當天還算有效）</span><input type="date" id="qrFDl" value="${esc(e.deadline)}"></label>
+    <label class="check qr-form-mq"><input type="checkbox" id="qrFMq"${e.marquee !== false ? ' checked' : ''}> 跑馬燈提醒「記得填問卷」</label>
+    <div class="err" id="qrFErr"></div>
+    <div class="ho-ct-btns"><button type="button" class="primary" id="qrFSave">${l ? '儲存修改' : '新增'}</button>${l ? '<button type="button" class="btn" id="qrFCancel">取消</button>' : ''}</div>
+  </div>`;
+}
+function qrBindForm(el) {
+  const f = $('#ctBody .qr-form'); if (!f) return;
+  const id = f.dataset.qrForm;
+  $('#qrFSave').onclick = () => {
+    const title = $('#qrFTitle').value.trim(), raw = $('#qrFUrl').value.trim(), dl = $('#qrFDl').value, mq = $('#qrFMq').checked;
+    const url = qrValidUrl(raw);
+    const err = m => { $('#qrFErr').textContent = m; };
+    if (!title) return err('請輸入標題');
+    if (!url) return err('網址不正確：請輸入 http:// 或 https:// 開頭的網址');
+    if (dl && !QR_DK.test(dl)) return err('截止日期不正確');
+    const q = qrState();
+    if (id === 'new') {
+      if (q.links.length >= QR_MAX_LINKS) return err(`最多只能存 ${QR_MAX_LINKS} 個連結，請先刪除舊的`);
+      q.links.push({ id: 'q' + uid(), title: title.slice(0, QR_TITLE_MAX), url, deadline: dl || '', marquee: mq, done: [], created: dateKey() });
+      toast('✅ 已新增問卷連結');
+    } else {
+      const l = q.links.find(x => x.id === id); if (!l) return;
+      Object.assign(l, { title: title.slice(0, QR_TITLE_MAX), url, deadline: dl || '', marquee: mq });
+      toast('✅ 已儲存修改');
+    }
+    qrEditId = ''; save(); ctQr(el); qrRenderHome(); renderHeader();
+  };
+  const c = $('#qrFCancel'); if (c) c.onclick = () => { qrEditId = ''; ctQr(el); };
+}
+
+/* ---------------- v1.27.0 單雙週課表 ----------------
+ * state.ttAlt  = { 3: { p1: { odd: '妙筆生花', even: '差異化數學', oddClass?, evenClass? } } }  只存「單雙週不同」的格子
+ * state.ttWeek = { monday: 'YYYY-MM-DD'（某個星期一）, odd: true/false }  那一週是單週還是雙週；沒設定＝null
+ * 週課表 timetable 本身不變：單雙週格子在 timetable 裡存「單週」的科目（舊版打開備份時看到的是單週）。
+ * 單雙週依星期一開始的日曆週計算，放假不會改變順序。 */
+const ttAltAll = () => (state.ttAlt && typeof state.ttAlt === 'object' && !Array.isArray(state.ttAlt)) ? state.ttAlt : {};
+function ttAltOf(wd, slot) {
+  const day = ttAltAll()[wd];
+  const a = day && typeof day === 'object' ? day[slot] : null;
+  return a && typeof a === 'object' ? a : null;
+}
+const ttHasAlt = () => Object.values(ttAltAll()).some(day => day && typeof day === 'object' && Object.values(day).some(a => a && typeof a === 'object'));
+function ttMondayOf(d) {
+  const dk = typeof d === 'string' ? d.slice(0, 10) : dateKey(d);
+  const w = dkWd(dk);
+  return dkAdd(dk, w === 0 ? -6 : 1 - w);
+}
+function ttDaysBetween(a, b) {
+  const [ay, am, ad] = a.split('-').map(Number), [by, bm, bd] = b.split('-').map(Number);
+  return Math.round((Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad)) / 86400000);
+}
+// 這個日期所在的週（星期一～星期日）是單週 'odd' 還是雙週 'even'
+function ttParity(d = new Date()) {
+  const t = state.ttWeek;
+  if (!t || typeof t !== 'object' || !/^\d{4}-\d{2}-\d{2}$/.test(String(t.monday || ''))) return 'odd';
+  const diff = Math.round(ttDaysBetween(ttMondayOf(t.monday), ttMondayOf(d)) / 7);
+  const anchorOdd = t.odd !== false;
+  return ((diff % 2 + 2) % 2 === 0) === anchorOdd ? 'odd' : 'even';
+}
+const ttParitySet = () => !!(state.ttWeek && typeof state.ttWeek === 'object' && state.ttWeek.monday);
+const ttParityName = p => p === 'even' ? '雙週' : '單週';
+// 老師設定：今天所在的這一週是單週／雙週
+function ttSetThisWeek(parity, d = new Date()) {
+  state.ttWeek = { monday: ttMondayOf(d), odd: parity !== 'even' };
+  return state.ttWeek;
+}
+function ttWeekRangeText(d = new Date()) {
+  const m = ttMondayOf(d), s = dkAdd(m, 6);
+  return `${+m.slice(5, 7)}/${+m.slice(8, 10)}～${+s.slice(5, 7)}/${+s.slice(8, 10)}`;
+}
+// 週課表某一格在日期 d 那一週的科目（wd＝要用哪一天的課表，補班日時可能和 d 的星期不同）
+function ttSubjectOf(wd, slot, d) {
+  const a = ttAltOf(wd, slot);
+  if (a) return String((ttParity(d) === 'even' ? a.even : a.odd) || '').trim();
+  return String(dayTT(wd)[slot] || '').trim();
+}
+// 這一格是不是單雙週不同；是的話回傳日期 d 那週的 'odd'／'even'
+function ttAltParityOf(wd, slot, d) { return ttAltOf(wd, slot) ? ttParity(d) : ''; }
+const ttAltTag = p => p ? `<i class="oe-tag ${p}">${ttParityName(p)}</i>` : '';
+function normalizeTtAlt(x) {
+  const out = {};
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return out;
+  Object.keys(x).forEach(wd => {
+    const day = x[wd];
+    if (!/^[1-7]$/.test(wd) || !day || typeof day !== 'object' || Array.isArray(day)) return;
+    Object.keys(day).forEach(slot => {
+      const a = day[slot];
+      if (!/^p\d+$/.test(slot) || !a || typeof a !== 'object' || Array.isArray(a)) return;
+      const o = { odd: String(a.odd ?? '').trim().slice(0, 40), even: String(a.even ?? '').trim().slice(0, 40) };
+      if (a.oddClass) o.oddClass = String(a.oddClass);
+      if (a.evenClass) o.evenClass = String(a.evenClass);
+      (out[wd] ||= {})[slot] = o;
+    });
+    if (out[wd] && !Object.keys(out[wd]).length) delete out[wd];
+  });
+  return out;
+}
+function normalizeTtWeek(x) {
+  if (!x || typeof x !== 'object' || !/^\d{4}-\d{2}-\d{2}$/.test(String(x.monday || ''))) return null;
+  return { monday: ttMondayOf(x.monday), odd: x.odd !== false };
+}
+
 function normalizeState(s) {
   {
     const d = defaults();
@@ -1692,6 +2107,9 @@ function normalizeState(s) {
     merged.encourage = normalizeEncourage(merged.encourage);   // v1.23.0 💌 每日鼓勵卡（全校共用）
     merged.handoff = { ...normalizeHandoff(merged.handoff), _ok: true };   // v1.24.0 📋 交接事項（每班各自）
     merged.duty = { ...normalizeDuty(merged.duty), _ok: true };   // v1.25.0 🧹 值日生（每班各自）
+    merged.qr = { ...normalizeQr(merged.qr), _ok: true };   // v1.26.0 📱 問卷 QR Code（每班各自）
+    merged.ttAlt = normalizeTtAlt(merged.ttAlt);   // v1.27.0 單雙週課表
+    merged.ttWeek = normalizeTtWeek(merged.ttWeek);
     if (!parseExamUrl(merged.settings.examUrl).ok) merged.settings.examUrl = d.settings.examUrl;
     merged.settings.examBtn = merged.settings.examBtn !== false;
     // v1.14.0 🧩 應用中心：舊資料沒有 apps → 用監考設定建立（監考是第一個內建應用）
@@ -2004,14 +2422,14 @@ function ctSchoolCal(el) { scalMount(el, 'sc'); }
  * 全部共用：校名、學年學期、作息時間、週課表（含班級標記）、臨時調課、倒數日、📅 學校行事曆的設定與活動、
  *           天氣、環境音、我的音樂、備份設定、密碼、主題。
  */
-const CLASS_KEYS = ['students', 'done', 'contact', 'homework', '_hwMigrated', 'forest', 'log', 'taskDefs', 'attendance', 'redemptions', 'coinManual', 'coinDaily', 'scalPicks', 'handoff', 'duty'];
+const CLASS_KEYS = ['students', 'done', 'contact', 'homework', '_hwMigrated', 'forest', 'log', 'taskDefs', 'attendance', 'redemptions', 'coinManual', 'coinDaily', 'scalPicks', 'handoff', 'duty', 'qr'];
 const CLASS_SETTINGS = ['className', 'maxSeat', 'vacant', 'names', 'announcement'];
 const CLASS_UI = ['widgetTask', 'pageTask'];
 const clone = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
 function freshClassData(name, { maxSeat = 20, vacant = [], taskDefs } = {}) {
   return {
     students: {}, done: {}, contact: {}, homework: [], _hwMigrated: true, attendance: {},
-    redemptions: [], coinManual: [], coinDaily: {}, scalPicks: [], handoff: hoDefault(), duty: dutyDefault(),
+    redemptions: [], coinManual: [], coinDaily: {}, scalPicks: [], handoff: hoDefault(), duty: dutyDefault(), qr: qrDefault(),
     forest: { level: 1, points: 0 }, log: [],
     taskDefs: clone(taskDefs || defaults().taskDefs),
     settings: { className: String(name || ''), maxSeat: Number(maxSeat) || 20, vacant: [...(vacant || [])], names: {}, announcement: '' },
@@ -2044,6 +2462,7 @@ function putClassData(st, data) {
   st.scalPicks = normalizeScalPicks(st.scalPicks);
   st.handoff = { ...normalizeHandoff(st.handoff), _ok: true };
   st.duty = { ...normalizeDuty(st.duty), _ok: true };
+  st.qr = { ...normalizeQr(st.qr), _ok: true };
   if (!Array.isArray(st.taskDefs)) st.taskDefs = f.taskDefs;
   st.forest = { level: 1, points: 0, ...(st.forest || {}) };
   if (!Array.isArray(st.settings.vacant)) st.settings.vacant = [];
@@ -2332,6 +2751,14 @@ function renderWeekPlanner() {
   if (!weekDraft) ensureWeekDraft(new Date());
   const keys = weekdaysOf(weekDraft.anchor);
   $('#weekRangeLabel').textContent = weekRangeLabel(keys);
+  {   // v1.27.0：有單雙週課表時，顯示這一週是單週還是雙週
+    let oe = $('#weekOeLabel');
+    if (!oe) { oe = document.createElement('span'); oe.id = 'weekOeLabel'; oe.className = 'oe-tag'; $('#weekRangeLabel').after(oe); }
+    const par = ttParity(keys[0]);
+    oe.className = 'oe-tag ' + par;
+    oe.textContent = ttParityName(par);
+    oe.style.display = ttHasAlt() ? '' : 'none';
+  }
   const DAYN = ['一', '二', '三', '四', '五'];
   $('#weekGrid').innerHTML = keys.map((dk, i) => {
     const lines = weekDraft.lines[dk] || [''];
@@ -2676,7 +3103,7 @@ document.addEventListener('click', e => {
 });
 // 新學年：每一班的學生資料都清空，班級清單、週課表與班級標記保留
 function newYearReset() {
-  const clear = o => ({ students: {}, done: {}, contact: {}, homework: [], log: [], attendance: {}, forest: { level: 1, points: 0 }, redemptions: [], coinManual: [], coinDaily: {}, scalPicks: [], handoff: hoDefault(), duty: dutyFresh(o && o.duty) });
+  const clear = o => ({ students: {}, done: {}, contact: {}, homework: [], log: [], attendance: {}, forest: { level: 1, points: 0 }, redemptions: [], coinManual: [], coinDaily: {}, scalPicks: [], handoff: hoDefault(), duty: dutyFresh(o && o.duty), qr: qrDefault() });
   Object.assign(state, clear(state), { ttOverrides: {} });
   Object.assign(state.settings, { names: {}, vacant: [], schoolYear: '', semester: '' });
   classList().forEach(c => {
@@ -2698,6 +3125,7 @@ function deleteClass(id) {
   }
   state.classes = list.filter(x => x.id !== id);
   Object.values(state.ttClass || {}).forEach(day => Object.keys(day || {}).forEach(k => { if (day[k] === id) delete day[k]; }));
+  Object.values(state.ttAlt || {}).forEach(day => Object.values(day || {}).forEach(a => { if (!a || typeof a !== 'object') return; if (a.oddClass === id) delete a.oddClass; if (a.evenClass === id) delete a.evenClass; }));
   Object.values(state.ttOverrides || {}).forEach(ov => (ov.periods || []).forEach(p => { if (p.classId === id) delete p.classId; }));
   delete drawnBy[id];
   save();
@@ -2958,7 +3386,8 @@ function renderHeader() {
   const offToday = isOffDay(new Date());
   // 放假日不列「尚未完成的每日任務」（大家都不在學校）
   const parts = buildAnnParts(withClassName(s.announcement, s.school, s.className), state.taskDefs, seats, todayDone(), state.homework, state.countdowns, offToday ? [] : presentSeats(), attPart, buildHolidayParts(), buildSchoolCalParts(), dutyAnnPart());
-  renderAttChip(att); dutyRenderChip();
+  parts.push(...qrAnnParts());   // 📱 記得填問卷
+  renderAttChip(att); dutyRenderChip(); qrRenderHome();
   const text = parts.length ? parts.join('　　★　　') : '（尚無公告，老師可以點這裡輸入）';
   const annEl = $('#annText');
   // 文字沒變就別重畫，避免跑馬燈動畫每秒重來
@@ -2967,7 +3396,7 @@ function renderHeader() {
     if (parts.length) {
       // 依公告類型上高亮色：老師公告＝螢光黃、未繳＝亮粉紅、待訂正＝亮橘、每日任務未完成＝亮青
       annEl.innerHTML = parts.map(p => {
-        const c = p.startsWith('📕') ? 'ann-miss' : p.startsWith('✏️') ? 'ann-fix' : p.startsWith('📝') ? 'ann-task' : p.startsWith('⏳') ? 'ann-cd' : p.startsWith('🙋') ? 'ann-att' : p.startsWith('🧹') ? 'ann-duty' : p.startsWith('🎌') ? 'ann-hol' : p.startsWith('⚠️') ? 'ann-work' : p.startsWith('📅') ? 'ann-cal' : 'ann-note';
+        const c = p.startsWith('📕') ? 'ann-miss' : p.startsWith('✏️') ? 'ann-fix' : p.startsWith('📝') ? 'ann-task' : p.startsWith('⏳') ? 'ann-cd' : p.startsWith('🙋') ? 'ann-att' : p.startsWith('🧹') ? 'ann-duty' : p.startsWith('📱') ? 'ann-qr' : p.startsWith('🎌') ? 'ann-hol' : p.startsWith('⚠️') ? 'ann-work' : p.startsWith('📅') ? 'ann-cal' : 'ann-note';
         return `<b class="${c}">${esc(p)}</b>`;
       }).join('<i class="ann-sep">　　★　　</i>');
     } else annEl.textContent = text;
@@ -3014,16 +3443,21 @@ function todayRate(key = dateKey()) {
 
 /* ---------------- 作息表 ---------------- */
 const dayTT = wd => state.timetable?.[wd] || {};
-const hasTT = wd => Object.values(dayTT(wd)).some(v => String(v || '').trim());
+// v1.27.0：單雙週格子只要有一邊有科目，這天就算有課表
+const ttAltDayHas = wd => Object.values(ttAltAll()[wd] || {}).some(a => a && typeof a === 'object' && (String(a.odd || '').trim() || String(a.even || '').trim()));
+const hasTT = wd => Object.entries(dayTT(wd)).some(([k, v]) => !ttAltOf(wd, k) && String(v || '').trim()) || ttAltDayHas(wd);
 // 平常的課表（不看當天調課）：該天課表有填 → 依課表（空格=沒課）；該天課表全空 → 依作息表的「星期」欄
 function regularSchedule(d = new Date()) {
   if (isOffDay(d)) return [];   // v1.16.0：國定假日、本校放假日沒有課
   const wd = effWd(d), wdc = WEEK[wd], tt = dayTT(wd), useTT = hasTT(wd);
+  // v1.27.0：單雙週看「實際日期」那一週（補班日照別的星期上課時也一樣）
   return state.schedule
-    .filter(r => r.slot ? (useTT ? !!String(tt[r.slot] || '').trim() : (r.days || '').includes(wdc)) : (!r.days || r.days.includes(wdc)))
+    .filter(r => r.slot ? (useTT ? !!ttSubjectOf(wd, r.slot, d) : (r.days || '').includes(wdc)) : (!r.days || r.days.includes(wdc)))
     .map(r => {
-      const o = { start: r.start, end: r.end, name: r.name, slot: r.slot || '', subject: r.slot ? String(tt[r.slot] || '').trim() : '' };
-      const cid = r.slot && useTT ? ttClassOf(wd, r.slot) : '';
+      const o = { start: r.start, end: r.end, name: r.name, slot: r.slot || '', subject: r.slot ? ttSubjectOf(wd, r.slot, d) : '' };
+      const ap = r.slot && useTT ? ttAltParityOf(wd, r.slot, d) : '';
+      if (ap) o.alt = ap;
+      const cid = r.slot && useTT ? ttClassFor(wd, r.slot, d) : '';
       if (cid) o.classId = cid;
       return o;
     })
@@ -3031,6 +3465,12 @@ function regularSchedule(d = new Date()) {
 }
 // 多班級：週課表某一格標記的班級 id
 function ttClassOf(wd, slot) { return String((state.ttClass && state.ttClass[wd] && state.ttClass[wd][slot]) || ''); }
+// v1.27.0：單雙週格子可以兩邊是不同班
+function ttClassFor(wd, slot, d) {
+  const a = ttAltOf(wd, slot);
+  if (!a) return ttClassOf(wd, slot);
+  return String((ttParity(d) === 'even' ? a.evenClass : a.oddClass) || '');
+}
 function classOnDate(d, slot) {
   const ov = getOverride(d);
   if (ov && Array.isArray(ov.periods)) {
@@ -3038,7 +3478,7 @@ function classOnDate(d, slot) {
     return p ? String(p.classId || '') : '';
   }
   if (isOffDay(d)) return '';
-  return ttClassOf(effWd(d), slot);
+  return ttClassFor(effWd(d), slot, d);
 }
 // 畫面上顯示的班級小標籤（只在多班級模式）
 function clsTag(id, cls = 'cls-tag') {
@@ -3106,7 +3546,7 @@ function subjectOnDate(d, slot) {
     return p ? String(p.subject || '').trim() : '';
   }
   if (isOffDay(d)) return '';
-  return String(dayTT(effWd(d))[slot] || '').trim();
+  return ttSubjectOf(effWd(d), slot, d);
 }
 
 const periodLabel = r => r.subject ? `${r.name}・${r.subject}` : r.name;
@@ -3155,16 +3595,16 @@ function renderSchedule() {
     else if (now >= s) { cls = 'now'; cur = r; }
     else if (!next) next = r;
     const ch = ov && periodChanged(r, base);
-    return `<li class="${cls}${ch ? ' adj' : ''}"><span>${r.start}–${r.end}</span><span>${r.subject ? `<small class="sl-slot">${esc(r.name)}</small> <b>${esc(r.subject)}</b>` : esc(r.name)}${clsTag(r.classId)}${ch ? '<i class="adj-tag">調</i>' : ''}</span></li>`;
+    return `<li class="${cls}${ch ? ' adj' : ''}"><span>${r.start}–${r.end}</span><span>${r.subject ? `<small class="sl-slot">${esc(r.name)}</small> <b>${esc(r.subject)}</b>${ttAltTag(r.alt)}` : esc(r.name)}${clsTag(r.classId)}${ch ? '<i class="adj-tag">調</i>' : ''}</span></li>`;
   }).join('');
   if (cur) {
     const left = Math.max(0, toMin(cur.end) - now);
-    box.innerHTML = `<div class="np-sub">現在是</div><div class="np-name">${periodHTML(cur)}${clsTag(cur.classId)}</div>
-      <div class="np-sub">還有 ${Math.floor(left)} 分 ${pad(Math.floor((left % 1) * 60))} 秒${next ? `・下一節：${esc(periodLabel(next))}` : ''}</div>
+    box.innerHTML = `<div class="np-sub">現在是</div><div class="np-name">${periodHTML(cur)}${ttAltTag(cur.alt)}${clsTag(cur.classId)}</div>
+      <div class="np-sub">還有 ${Math.floor(left)} 分 ${pad(Math.floor((left % 1) * 60))} 秒${next ? `・下一節：${esc(periodLabel(next))}${next.alt ? `（${ttParityName(next.alt)}）` : ''}` : ''}</div>
       <div class="bar"><i style="width:${(now - toMin(cur.start)) / (toMin(cur.end) - toMin(cur.start)) * 100}%"></i></div>`;
   } else if (next) {
     const left = toMin(next.start) - now;
-    box.innerHTML = `<div class="np-sub">下課／休息中</div><div class="np-name">下一節：${periodHTML(next)}${clsTag(next.classId)}</div>
+    box.innerHTML = `<div class="np-sub">下課／休息中</div><div class="np-name">下一節：${periodHTML(next)}${ttAltTag(next.alt)}${clsTag(next.classId)}</div>
       <div class="np-sub">${next.start} 開始，還有 ${Math.ceil(left)} 分鐘</div>`;
   } else {
     box.innerHTML = `<div class="np-name">今天的課程結束了 🎒</div><div class="np-sub">路上小心，明天見！</div>`;
@@ -3174,17 +3614,25 @@ function renderSchedule() {
 
 /* ---------------- 整週課表 ---------------- */
 function slotTime(slot) { const r = state.schedule.find(x => x.slot === slot); return r ? `${r.start}–${r.end}` : ''; }
+let weekViewOffset = 0;   // v1.27.0：整週課表可以看上週／下週
 function weekTableHTML() {
-  const d = new Date(), today = d.getDay(), now = d.getHours() * 60 + d.getMinutes();
+  const d = new Date(), now = d.getHours() * 60 + d.getMinutes();
+  const vd = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7 * weekViewOffset, 12);
+  const today = weekViewOffset === 0 ? d.getDay() : -1;
   const curSlot = (state.schedule.find(r => r.slot && toMin(r.start) <= now && now < toMin(r.end)) || {}).slot;
   const dates = {};
-  [1, 2, 3, 4, 5].forEach(w => dates[w] = dateOfWeekday(w, d));
-  const rows = SLOTS.filter(s => [1, 2, 3, 4, 5].some(w => subjectOnDate(dates[w], s) || String(dayTT(w)[s] || '').trim()));
+  [1, 2, 3, 4, 5].forEach(w => dates[w] = dateOfWeekday(w, vd));
+  const par = ttParity(vd);
+  // 某一欄某一節在「那一欄日期」那一週是不是單雙週格子（補班日看它實際用的星期）
+  const altOf = (w, s) => { const dt = dates[w]; if (getOverride(dt) || isOffDay(dt)) return ''; return ttAltParityOf(effWd(dt), s, dt); };
+  const cellFilled = (w, s) => { const a = ttAltOf(w, s); return a ? !!(String(a.odd || '').trim() || String(a.even || '').trim()) : !!String(dayTT(w)[s] || '').trim(); };
+  const rows = SLOTS.filter(s => [1, 2, 3, 4, 5].some(w => subjectOnDate(dates[w], s) || cellFilled(w, s)));
   if (!rows.length) return '<div class="empty">還沒有填寫週課表。請到「教師控制台 → 週課表」填寫，或從 Excel／照片匯入。</div>';
   return `<table class="week-table"><thead><tr><th></th>${[1, 2, 3, 4, 5].map(w => {
     const ov = getOverride(dates[w]), inf = dayInfo(dates[w]);
     const hol = inf.type === 'off' ? `<i class="hol-tag">🎌 ${esc(inf.name)}</i>` : inf.type === 'work' ? `<i class="hol-tag work">⚠️ ${esc(inf.src === 'national' ? '補班' : inf.name)}</i>` : '';
-    return `<th class="${w === today ? 'today' : ''}${ov ? ' has-adj' : ''}${inf.type === 'off' ? ' hol' : ''}">星期${WEEK[w]}${ov ? ' <i class="adj-tag">調</i>' : ''}${hol}</th>`;
+    const dt = dates[w];
+    return `<th class="${w === today ? 'today' : ''}${ov ? ' has-adj' : ''}${inf.type === 'off' ? ' hol' : ''}">星期${WEEK[w]}<small class="wk-date">${dt.getMonth() + 1}/${dt.getDate()}</small>${ov ? ' <i class="adj-tag">調</i>' : ''}${hol}</th>`;
   }).join('')}</tr></thead>
     <tbody>${rows.map(s => `<tr><th>${slotName(s)}<small>${slotTime(s)}</small></th>${[1, 2, 3, 4, 5].map(w => {
       const ov = getOverride(dates[w]);
@@ -3194,12 +3642,27 @@ function weekTableHTML() {
       const cid = v ? classOnDate(dates[w], s) : '';
       const chC = ov && cid !== ttClassOf(w, s);
       const offC = !ov && isOffDay(dates[w]) ? ' hol' : '';
-      return `<td class="${w === today ? 'today' : ''} ${w === today && s === curSlot ? 'now' : ''} ${v ? '' : 'none'}${ch || chC ? ' adj' : ''}${offC}">${esc(v) || '—'}${clsTag(cid, 'cls-tag blk')}${ch || chC ? '<i class="adj-tag">調</i>' : ''}</td>`;
+      const ap = altOf(w, s);
+      return `<td class="${w === today ? 'today' : ''} ${w === today && s === curSlot ? 'now' : ''} ${v ? '' : 'none'}${ch || chC ? ' adj' : ''}${offC}${ap ? ' oe' : ''}">${esc(v) || '—'}${ap ? `<small class="oe-tag ${ap} blk">${ttParityName(ap)}</small>` : ''}${clsTag(cid, 'cls-tag blk')}${ch || chC ? '<i class="adj-tag">調</i>' : ''}</td>`;
     }).join('')}</tr>`).join('')}</tbody></table>`;
 }
-$('#weekBtn') && ($('#weekBtn').onclick = () => openModal(`<button class="close" data-close>✕</button>
+$('#weekBtn') && ($('#weekBtn').onclick = () => { openModal(`<button class="close" data-close>✕</button>
   <h2>📅 ${isMulti() ? '我的' : esc(state.settings.className) + ' '}週課表</h2><p class="sub">${esc(termText())}　今天的欄位以綠色標示，正在上的課會發亮。本週有調課的日子會標上「調」，放假的日子是紅色。</p>
-  ${weekTableHTML()}`, { wide: true }));
+  <div class="wk-nav" id="wkNav"><button type="button" class="btn" data-wk-nav="-1">◀ 上週</button><b id="wkNavLabel"></b><button type="button" class="btn" data-wk-nav="1">下週 ▶</button><button type="button" class="btn" data-wk-nav="0" id="wkNavThis">本週</button></div>
+  <div id="wkTableBox">${weekTableHTML()}</div>`, { wide: true });
+  const wkDraw = () => {
+    const box = $('#wkTableBox'); if (!box) return;
+    box.innerHTML = weekTableHTML();
+    const mon = ttMondayOf(new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() + 7 * weekViewOffset, 12));
+    const sun = dkAdd(mon, 6);
+    const lab = $('#wkNavLabel');
+    if (lab) lab.innerHTML = `${+mon.slice(5, 7)}/${+mon.slice(8)}～${+sun.slice(5, 7)}/${+sun.slice(8)}${weekViewOffset === 0 ? '（本週）' : weekViewOffset === 1 ? '（下週）' : weekViewOffset === -1 ? '（上週）' : ''}${ttHasAlt() ? ` <span class="oe-tag ${ttParity(mon)}">${ttParityName(ttParity(mon))}</span>` : ''}`;
+    const tb = $('#wkNavThis'); if (tb) tb.style.display = weekViewOffset === 0 ? 'none' : '';
+  };
+  weekViewOffset = 0; wkDraw();
+  const nav = $('#wkNav');
+  if (nav) nav.onclick = e => { const b = e.target.closest('[data-wk-nav]'); if (!b) return; const n = +b.dataset.wkNav; weekViewOffset = n === 0 ? 0 : Math.max(-20, Math.min(30, weekViewOffset + n)); wkDraw(); };
+});
 $('#adjustBtn') && ($('#adjustBtn').onclick = () => openAdjustModal());
 let _afterUnlock = null;
 let _subUnlockAtt = false;   // v1.24.0：這次登入是為了點名（代課密碼登入後可以直接去點名）
@@ -3255,7 +3718,8 @@ function openAdjustModal(initDate) {
     const ov = getOverride(parseDk(dk));
     $('#adjBaseHint').textContent = ov
       ? `這天已經有調課紀錄${ov.note ? '（' + ov.note + '）' : ''}，儲存後會覆蓋。`
-      : (base.length ? '目前顯示的是原來的課表，改完按「儲存調課」就只對這一天生效。' : '這天原本沒有排課，你可以自行加上臨時的節次。');
+      : (base.length ? '目前顯示的是原來的課表，改完按「儲存調課」就只對這一天生效。' : '這天原本沒有排課，你可以自行加上臨時的節次。')
+        + (ttHasAlt() ? `　這一天所在的週（${ttWeekRangeText(parseDk(dk))}）是${ttParityName(ttParity(dk))}，單雙週不同的節次已經依這一週帶入。` : '');
     $('#adjNote').value = note;
     $('#adjRows').innerHTML = rows.map((r, i) => {
       const ch = periodChanged(r, base);
@@ -3490,6 +3954,7 @@ function tick() {
   updateLockUI();
   try { updateSubUI(); hoRenderHomeBtn(); } catch (e) {}
   try { dutyTickCheck(); } catch (e) {}
+  try { qrTickCheck(); } catch (e) {}
   const hinf = dayInfo(d);
   $('#wDate').textContent = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日　星期${WEEK[d.getDay()]}` + (hinf.type === 'off' ? `　🎌 ${hinf.name}` : hinf.type === 'work' ? `　⚠️ ${hinf.src === 'national' ? '補班' : hinf.name}` : '');
   try { checkAutoSwitch(d); } catch (e) { console.warn(e); }
@@ -6195,7 +6660,7 @@ function teacherOpen(tab, focusSel) {
 let consoleTab = 'basic';
 function openConsole(tab) {
   if (tab) consoleTab = tab;
-  const tabs = [['basic', '基本資料'], ['classes', '班級管理'], ['seats', '座號與名單'], ['timetable', '週課表'], ['schedule', '作息時間'], ['holiday', '🎌 假日'], ['scal', '📅 學校行事曆'], ['tasks', '每日任務'], ['points', '加扣金幣／兌換'], ['apps', '🧩 應用中心'], ['enc', '💌 鼓勵卡'], ['handoff', '📋 交接事項' + hoBadgeHTML()], ['duty', '🧹 值日生'], ['data', '資料管理'], ['notes', '📜 更新紀錄']];
+  const tabs = [['basic', '基本資料'], ['classes', '班級管理'], ['seats', '座號與名單'], ['timetable', '週課表'], ['schedule', '作息時間'], ['holiday', '🎌 假日'], ['scal', '📅 學校行事曆'], ['tasks', '每日任務'], ['points', '加扣金幣／兌換'], ['apps', '🧩 應用中心'], ['enc', '💌 鼓勵卡'], ['handoff', '📋 交接事項' + hoBadgeHTML()], ['duty', '🧹 值日生'], ['qr', '📱 問卷 QR Code'], ['data', '資料管理'], ['notes', '📜 更新紀錄']];
   openModal(`<button class="close" data-close>✕</button>
     <h2>🛠️ 教師控制台</h2><p class="sub">TEACHER CONSOLE・修改後按「儲存」立即生效</p>
     ${isMulti() && classList().length > 1 ? `<div class="ct-class"><span>目前班級</span><select id="ctClassSel">${classList().map(c => `<option value="${esc(c.id)}"${c.id === state.curClass ? ' selected' : ''}>${esc(classLabel(c))}</option>`).join('')}</select><small>名單、公告、每日任務、加扣金幣都是改這一班</small></div>` : ''}
@@ -6204,7 +6669,7 @@ function openConsole(tab) {
   $$('[data-ct]').forEach(b => b.onclick = () => openConsole(b.dataset.ct));
   const sel = $('#ctClassSel');
   if (sel) sel.onchange = () => { switchClass(sel.value); openConsole(consoleTab); };
-  ({ basic: ctBasic, classes: ctClasses, seats: ctSeats, timetable: ctTimetable, schedule: ctSchedule, holiday: ctHoliday, scal: ctSchoolCal, tasks: ctTasks, points: ctPoints, apps: ctApps, enc: ctEncourage, handoff: ctHandoff, duty: ctDuty, data: ctData, notes: ctNotes })[consoleTab]($('#ctBody'));
+  ({ basic: ctBasic, classes: ctClasses, seats: ctSeats, timetable: ctTimetable, schedule: ctSchedule, holiday: ctHoliday, scal: ctSchoolCal, tasks: ctTasks, points: ctPoints, apps: ctApps, enc: ctEncourage, handoff: ctHandoff, duty: ctDuty, qr: ctQr, data: ctData, notes: ctNotes })[consoleTab]($('#ctBody'));
 }
 
 function ctBasic(el) {
@@ -6530,12 +6995,25 @@ function ctTimetable(el) {
   const tt = state.timetable || {};
   const multi = isMulti();
   el.innerHTML = `
-    <p class="sub">在格子裡輸入科目（可從下拉選單挑選），空白代表那節沒課。首頁會依今天星期幾自動顯示科目。<br>每一節的時間請在「作息時間」分頁設定。</p>
+    <p class="sub">在格子裡輸入科目（可從下拉選單挑選），空白代表那節沒課。首頁會依今天星期幾自動顯示科目。<br>每一節的時間請在「作息時間」分頁設定。<br>某一節單週、雙週上的課不一樣時，勾選那一格的「單雙週不同」，分別填「單週」「雙週」的科目；某一週那節沒課就留空白。</p>
+    <div class="tt-week-set" id="ttWeekSet">
+      <b>🔁 單雙週</b>
+      <span id="ttWeekNow"></span>
+      <span class="tt-week-btns"><button type="button" class="btn" data-tt-week="odd">本週是單週</button><button type="button" class="btn" data-tt-week="even">本週是雙週</button></span>
+      <p class="sub">以星期一開始的每一週計算，之後每一週自動輪流（單週→雙週→單週…）。放假的那一週也照樣算，不會往後延。新學期或發現不對時，可以隨時再按一次。</p>
+    </div>
     ${multi ? '<p class="cls-note-line">科任老師：每一格下方可以選「這節是哪一班」。上課時間到，儀表板會自動切換到那一班（可在「班級管理」關閉）。只選班級、科目空白時，會自動填入該班的科目。</p>' : ''}
     <div class="tt-wrap"><table class="tt-edit">
       <thead><tr><th>節次</th>${[1, 2, 3, 4, 5].map(w => `<th>星期${WEEK[w]}</th>`).join('')}</tr></thead>
       <tbody>${SLOTS.map(s => `<tr><th>${slotName(s)}<small>${slotTime(s) || '<i>未設定時間</i>'}</small></th>${[1, 2, 3, 4, 5].map(w =>
-        `<td><input list="subjList" data-w="${w}" data-s="${s}" value="${esc((tt[w] || {})[s] || '')}">${multi ? `<select class="tt-cls" data-w="${w}" data-s="${s}" title="這節是哪一班">${classOptions(ttClassOf(w, s))}</select>` : ''}</td>`).join('')}</tr>`).join('')}</tbody>
+        `<td class="tt-cell">${(() => { const a = ttAltOf(w, s); return `<input list="subjList" data-main data-w="${w}" data-s="${s}" value="${esc(a ? (a.odd || '') : ((tt[w] || {})[s] || ''))}"${a ? ' style="display:none"' : ''}>${multi ? `<select class="tt-cls" data-w="${w}" data-s="${s}" title="這節是哪一班"${a ? ' style="display:none"' : ''}>${classOptions(ttClassOf(w, s))}</select>` : ''}
+          <label class="tt-oe-lbl"><input type="checkbox" class="tt-oe-chk" data-w="${w}" data-s="${s}"${a ? ' checked' : ''}>單雙週不同</label>
+          <div class="tt-oe"${a ? '' : ' style="display:none"'}>
+            <label><i class="oe-tag odd">單週</i><input list="subjList" data-oe="odd" data-w="${w}" data-s="${s}" value="${esc(a ? (a.odd || '') : '')}" placeholder="沒課可空白"></label>
+            ${multi ? `<select class="tt-cls" data-oe="oddcls" data-w="${w}" data-s="${s}" title="單週這節是哪一班">${classOptions(a ? (a.oddClass || '') : '')}</select>` : ''}
+            <label><i class="oe-tag even">雙週</i><input list="subjList" data-oe="even" data-w="${w}" data-s="${s}" value="${esc(a ? (a.even || '') : '')}" placeholder="沒課可空白"></label>
+            ${multi ? `<select class="tt-cls" data-oe="evencls" data-w="${w}" data-s="${s}" title="雙週這節是哪一班">${classOptions(a ? (a.evenClass || '') : '')}</select>` : ''}
+          </div>`; })()}</td>`).join('')}</tr>`).join('')}</tbody>
     </table></div>
     <datalist id="subjList">${SUBJECTS.map(x => `<option value="${x}">`).join('')}</datalist>
 
@@ -6563,32 +7041,103 @@ function ctTimetable(el) {
   $('#ttApply').onclick = () => {
     const res = parseTimetable($('#ttPaste').value), keys = Object.keys(res);
     if (!keys.length) return $('#ttMsg').textContent = '⚠️ 看不懂貼上的內容，請確認有包含課表格子';
-    keys.forEach(s => res[s].forEach((v, i) => { const inp = $(`.tt-edit input[data-w="${i + 1}"][data-s="${s}"]`); if (inp) inp.value = v; }));
-    $('#ttMsg').textContent = `✅ 已填入 ${keys.length} 節（${keys.map(slotName).join('、')}），請核對後按「儲存」`;
-    $('.tt-wrap').scrollIntoView({ behavior: 'smooth' });
+    let altHit = 0;
+    keys.forEach(s => res[s].forEach((v, i) => {
+      const inp = $(`.tt-edit input[data-main][data-w="${i + 1}"][data-s="${s}"]`); if (inp) inp.value = v;
+      const chk = $(`.tt-edit .tt-oe-chk[data-w="${i + 1}"][data-s="${s}"]`);
+      if (chk && chk.checked) altHit++;   // 單雙週不同的格子不覆蓋，免得把雙週的科目弄丟
+    }));
+    $('#ttMsg').textContent = `✅ 已填入 ${keys.length} 節（${keys.map(slotName).join('、')}），請核對後按「儲存」${altHit ? `。有 ${altHit} 格是「單雙週不同」，沒有覆蓋，請自己核對` : ''}`;
+    try { $('.tt-wrap').scrollIntoView({ behavior: 'smooth' }); } catch (e) {}
   };
   $('#ttCopy').onclick = async () => {
     try { await navigator.clipboard.writeText(AI_PROMPT); toast('✅ 已複製 AI 指令'); }
     catch (e) { const r = document.createRange(); r.selectNodeContents($('#aiPrompt')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('請按 Ctrl+C 複製已選取的文字'); }
   };
-  $('#ttClear').onclick = () => { if (confirm('清空所有格子？（按「儲存」後才會生效）')) { $$('.tt-edit input').forEach(i => i.value = ''); $$('.tt-edit select.tt-cls').forEach(x => x.value = ''); } };
-  const cellInput = sel => $(`.tt-edit input[data-w="${sel.dataset.w}"][data-s="${sel.dataset.s}"]`);
+  $('#ttClear').onclick = () => { if (confirm('清空所有格子？（按「儲存」後才會生效）')) { $$('.tt-edit input').forEach(i => { if (i.type === 'checkbox') { if (i.checked) { i.checked = false; i.onchange && i.onchange(); } } else i.value = ''; }); $$('.tt-edit select.tt-cls').forEach(x => x.value = ''); } };
+  // ---- v1.27.0 單雙週：從畫面讀出「單雙週不同」的格子 ----
+  const readAltFromDom = () => {
+    const alt = {};
+    $$('.tt-edit .tt-oe-chk').forEach(chk => {
+      if (!chk.checked) return;
+      const w = chk.dataset.w, sl = chk.dataset.s;
+      const val = k => { const i = $(`.tt-edit input[data-oe="${k}"][data-w="${w}"][data-s="${sl}"]`); return i ? i.value.trim() : ''; };
+      const o = { odd: val('odd'), even: val('even') };
+      if (multi) {
+        const cs = k => { const x = $(`.tt-edit select[data-oe="${k}"][data-w="${w}"][data-s="${sl}"]`); const c = x && classById(x.value); return c ? c.id : ''; };
+        const oc = cs('oddcls'), ec = cs('evencls');
+        if (oc) { o.oddClass = oc; const c = classById(oc); if (!o.odd && c) o.odd = c.subject || c.name; }
+        if (ec) { o.evenClass = ec; const c = classById(ec); if (!o.even && c) o.even = c.subject || c.name; }
+      }
+      (alt[w] ||= {})[sl] = o;
+    });
+    return alt;
+  };
+  const drawWeekNow = () => {
+    const box = $('#ttWeekNow'); if (!box) return;
+    const p = ttParity(new Date());
+    box.innerHTML = `本週（${ttWeekRangeText(new Date())}）目前算作：<b class="oe-tag ${p}">${ttParityName(p)}</b>${ttParitySet() ? '' : ' <small>（還沒設定過，先當作單週）</small>'}`;
+    $$('#ttWeekSet [data-tt-week]').forEach(b => b.classList.toggle('active', ttParitySet() && b.dataset.ttWeek === p));
+  };
+  drawWeekNow();
+  $$('#ttWeekSet [data-tt-week]').forEach(b => b.onclick = () => {
+    ttSetThisWeek(b.dataset.ttWeek);
+    save(); renderSchedule(); tick(); drawWeekNow();
+    toast(`✅ 已把本週設成${ttParityName(ttParity(new Date()))}，其他週會自動輪流`, 3500);
+  });
+  $$('.tt-edit .tt-oe-chk').forEach(chk => chk.onchange = () => {
+    const td = chk.closest('td'), w = chk.dataset.w, sl = chk.dataset.s;
+    const main = $('input[data-main]', td), oe = $('.tt-oe', td);
+    if (chk.checked) {
+      const odd = $('input[data-oe="odd"]', td);
+      if (odd && !odd.value.trim() && main && main.value.trim()) odd.value = main.value.trim();
+      if (multi) {
+        const mc = $('select.tt-cls', td), oc = $('select[data-oe="oddcls"]', td);
+        if (mc && oc && !oc.value && mc.value) oc.value = mc.value;
+      }
+      if (main) main.style.display = 'none';
+      if (multi && $('select.tt-cls', td)) $('select.tt-cls', td).style.display = 'none';
+      oe.style.display = '';
+    } else {
+      const odd = $('input[data-oe="odd"]', td);
+      if (main && odd) main.value = odd.value.trim();
+      if (multi) { const mc = $('select.tt-cls', td), oc = $('select[data-oe="oddcls"]', td); if (mc && oc) mc.value = oc.value; if (mc) mc.style.display = ''; }
+      if (main) main.style.display = '';
+      oe.style.display = 'none';
+    }
+  });
+  if (multi) $$('.tt-edit select[data-oe$="cls"]').forEach(sel => sel.onchange = () => {
+    const c = classById(sel.value), k = sel.dataset.oe === 'evencls' ? 'even' : 'odd';
+    const inp = $(`.tt-edit input[data-oe="${k}"][data-w="${sel.dataset.w}"][data-s="${sel.dataset.s}"]`);
+    if (c && inp && !inp.value.trim() && c.subject) inp.value = c.subject;
+  });
+  const cellInput = sel => $(`.tt-edit input[data-main][data-w="${sel.dataset.w}"][data-s="${sel.dataset.s}"]`);
   $$('.tt-edit select.tt-cls').forEach(sel => sel.onchange = () => {
     const c = classById(sel.value), inp = cellInput(sel);
     if (c && inp && !inp.value.trim() && c.subject) inp.value = c.subject;
   });
   $('#ttSave').onclick = () => {
     const t = {}, tc = {};
-    $$('.tt-edit select.tt-cls').forEach(sel => {
+    const alt = readAltFromDom();
+    const isAlt = (w, sl) => !!(alt[w] && alt[w][sl]);
+    $$('.tt-edit select.tt-cls:not([data-oe])').forEach(sel => {
+      if (isAlt(sel.dataset.w, sel.dataset.s)) return;
       const c = classById(sel.value); if (!c) return;
       const inp = cellInput(sel);
       if (inp && !inp.value.trim()) inp.value = c.subject || c.name;
       (tc[sel.dataset.w] ||= {})[sel.dataset.s] = c.id;
     });
-    $$('.tt-edit input').forEach(i => { const v = i.value.trim(); if (v) (t[i.dataset.w] ||= {})[i.dataset.s] = v; });
+    $$('.tt-edit input[data-main]').forEach(i => {
+      const w = i.dataset.w, sl = i.dataset.s;
+      const v = isAlt(w, sl) ? String(alt[w][sl].odd || '').trim() : i.value.trim();
+      if (v) (t[w] ||= {})[sl] = v;
+    });
+    // 單雙週格子：timetable 存單週科目；ttClass 存單週的班級
+    Object.keys(alt).forEach(w => Object.keys(alt[w]).forEach(sl => { if (multi && alt[w][sl].oddClass) (tc[w] ||= {})[sl] = alt[w][sl].oddClass; }));
     state.timetable = t;
+    state.ttAlt = alt;
     if (multi) state.ttClass = tc;
-    const noTime = SLOTS.filter(s => Object.values(t).some(d => d[s]) && !slotTime(s));
+    const noTime = SLOTS.filter(s => (Object.values(t).some(d => d[s]) || Object.values(alt).some(d => d[s] && (d[s].odd || d[s].even))) && !slotTime(s));
     save(); renderSchedule(); tick();
     toast(noTime.length ? `⚠️ 已儲存，但 ${noTime.map(slotName).join('、')} 還沒設定時間，請到「作息時間」補上` : '✅ 週課表已儲存', 3500);
   };
@@ -7405,6 +7954,8 @@ document.addEventListener('keydown', e => {
     if (isZoomMode()) { setZoomMode(false); return; }
     if (encIsOpen()) { closeEncourage(); return; }
     if (hoIsOpen()) { closeHandoff(); return; }
+    const qpo = $('#qrPngOverlay'); if (qpo && qpo.style.display === 'flex') { qpo.style.display = 'none'; return; }
+    if (qrBigIsOpen()) { qrCloseBig(); return; }
     if (!$('#modal').classList.contains('hidden') && !celebrateQueue.running) closeModal();
   }
 });
@@ -7805,8 +8356,8 @@ setTimeout(() => { try { refreshMusicAvail(); } catch (_) {} }, 400);
  *   次版號：新增功能
  *   修正號：小修正、調整外觀
  */
-const APP_VERSION = '1.25.0';
-const APP_UPDATED = '2026-12-14';
+const APP_VERSION = '1.27.0';
+const APP_UPDATED = '2026-12-23';
 (function showVersion() {
   const el = document.getElementById('appVer');
   if (el) { el.textContent = `v${APP_VERSION}`; el.title = `班級儀表板 v${APP_VERSION}（更新於 ${APP_UPDATED}）`; }
@@ -7819,6 +8370,24 @@ const APP_UPDATED = '2026-12-14';
  * 不一樣就跳出一次「🆕 這次更新了什麼」，按「知道了」才記住。
  */
 const RELEASE_NOTES = [
+  { v: '1.27.0', d: '2026-12-23',
+    add: [
+      '🔁 單雙週課表：週課表任何一格都可以勾選「單雙週不同」，分別填「單週」和「雙週」的科目（某一週那節沒課就留空白）。沒有勾選的格子跟以前完全一樣。',
+      '「教師控制台 → 週課表」上方有「🔁 單雙週」：顯示「本週目前算作：單週／雙週」，可以按「本週是單週」或「本週是雙週」設定，之後每一週自動輪流。以星期一開始的日曆週計算，跨年也正確；放假的那一週照樣算，不會往後延。',
+      '首頁作息表、整週課表、代課交接（畫面、列印）裡，單雙週不同的節次會標上「單週」或「雙週」。整週課表可以用「◀ 上週」「下週 ▶」看其他週。',
+      '臨時調課會依那一天所在的週帶入單週或雙週的科目；那一天已經存的調課仍然優先。科任老師的自動換班也會依單雙週；單週、雙週可以標不同的班級。',
+    ],
+    change: ['單雙週設定跟著週課表一起保存，包含在備份和匯出裡；新學年也會保留。從 Excel 或照片貼上課表時，不會覆蓋「單雙週不同」的格子。'], remove: [], fix: [] },
+  { v: '1.26.0', d: '2026-12-17',
+    add: [
+      '📱 問卷 QR Code：老師可以把問卷（例如政府單位要求填的表單）網址存起來，首頁「現在時間」那一欄的右邊會出現小 QR Code，點一下會放大成投影用的大畫面（標題、截止日、大 QR Code）。QR Code 是在這台電腦上產生的，不用網路，嵌在 Google 協作平台裡也能用。',
+      '「教師控制台 → 📱 問卷 QR Code」可以新增多個連結，每個有標題、網址、截止日期。網址只能是 http:// 或 https:// 開頭。截止日當天還算有效，隔天起自動從首頁和跑馬燈收起來，控制台裡標「已過期」，可以延長截止日或刪除。',
+      '有好幾個進行中的問卷時，首頁小 QR Code 下面和放大畫面裡都有 ‹ › 可以切換。',
+      '📱 跑馬燈提醒：進行中的問卷會在跑馬燈顯示「記得填問卷：標題（截止 12/20）」。每個連結可以各自開關。',
+      '✅ 記錄誰填好了：老師（或代課老師）點座號記錄「已填」，再點一次取消。控制台和放大畫面都會顯示「已填 5/9」。沒登入時，放大畫面只列出還沒填的座號，不能勾選。',
+      '⬇️ 下載 QR 圖檔：PNG 圖上有標題，下面有截止日，可以貼到聯絡簿或通知單。放大畫面也有「↗ 在新分頁打開」，在教室電腦上直接打開問卷。'
+    ],
+    change: ['問卷連結每班各自一份，包含在備份和匯出裡。新學年會把問卷連結全部清掉。'], remove: [], fix: [] },
   { v: '1.25.0', d: '2026-12-14',
     add: [
       '🧹 值日生：每天（或每週）自動輪流一位值日生。照座號順序輪，空號跳過，輪到最後一號再回到 01 號。老師可以在「教師控制台 → 🧹 值日生」設定每次幾位（1～6 位）、每天輪或每週輪（一個上課週）、首頁顯示座號或姓名。放假、假日和學校行事曆的非上課日不算。',
@@ -8047,15 +8616,17 @@ wnTimer = setTimeout(maybeShowWhatsNew, 1200);
 // 測試用 hook（正式畫面不依賴）
 if (typeof globalThis !== 'undefined') {
   globalThis.__jlTest = {
+    normalizeQr, qrDefault, qrState, qrValidUrl, qrExpired, qrActive, qrProgress, qrToggleDone, qrMake, qrDrawCanvas, qrPngCanvas, qrDownloadPng, qrOpenLink, qrAnnParts, qrRenderHome, qrOpenBig, qrCloseBig, qrBigIsOpen, qrRenderBig, qrTickCheck, qrDeadlineText,
     backupPayload,
     normalizeDuty, dutyDefault, dutyFresh, dutyState, dutyEnsure, dutyStep, dutyPlan, dutyTodayInfo, dutyChipText, dutyAnnPart, dutySet, dutyStart, dutySetOverride, dutyClearOverride, dutyOwedSet, dutyUnitDays, dutyNextUnit, dutyFirstUnitFrom, dutyDayText, dutySeatsText, dutyTickCheck, hoDutySection, hopDutyLine, normalizeHandoff, hoState, hoDays, hoInRange, hoPeriods, hoCopyDay, hoAddMsg, hoUnread, openHandoff, closeHandoff, hoIsOpen, hoRenderHomeBtn, hoPrintHTML, printHandoff, hoExportObj, hoParseFile, hoImportText, ctHandoff, isSubAuthed, openSubConsole, lockSub, canTakeAttendance, HO_DUTY_DEFAULTS, ENC_QUOTES, ENC_REPEAT_DAYS, normalizeEncourage, encPool, encAllQuotes, encPick, encTodayQuote, encPetEmoji, openEncourage, closeEncourage, encFlip, encIsOpen, maybeShowEncourage, encBusy, encShownDate, ctEncourage,
-    goto, renderWeekPlanner, renderTasksPage, weekdaysOf, weekRangeLabel, ensureWeekDraft, copyWeekLines, applyWeekPlan, applyTheme, THEMES,
+    openAdjustModal, goto, renderWeekPlanner, renderTasksPage, weekdaysOf, weekRangeLabel, ensureWeekDraft, copyWeekLines, applyWeekPlan, applyTheme, THEMES,
     getWeekDraft: () => weekDraft,
     VoiceFilter: window.VoiceFilter,
     Fs: globalThis.__jlFs,
     
     APP_VERSION, askConfirm, addCoins, stu, fixStudentBook, fixClassBook, normalizePrizes, redeemCoins, undoRedemption, coinRecord, coinSummary, coinRecordText, coinRecordCSV, openCoinBook, openRedeem, renderStudents, CLASS_KEYS,
     RELEASE_NOTES, cmpVer, notesBetween, maybeShowWhatsNew, openWhatsNew, openReleaseNotes, whatsNewDue, getPtMode: () => ptMode, setPtMode: m => { ptMode = m; }, chooseDrawStyle, pickDrawSeat, startDraw, skipDrawAnim, closeDrawStage, getDrawAnim: () => drawAnim, getDrawn: () => drawn, DRAW_STYLES, DRAW_STYLE_KEYS, wheelTargetAngle, wheelPath, isl, islDraw, islVisible, islandMode, renderTimerStyle, updateIslPill, islFinish, islFrame, timer, wheelMode, whl, whlLit, whlSVG, whlHex, buildWheel, updateWheel, whlFinish, whlCharSrc, whlDance, whlDanceKind, whlIsAppleWebKit, whlVisible, whlStopDance, WHL_DANCE, dm, dmSync, dmStop, dmWanted, dmUserAudio, dmToggle, dmBtnClick, dmSetVol, dmVol, dmPreview, dmStopPreview, dmRestore, DM_SRC, DM_RESTORE_MS, getAmbCur: () => ambCur, getMusicPlayingId: () => musicPlayingId, setMusicPlayingId: v => { musicPlayingId = v; }, applyWheelChar, whlCharStateText, loadWheelChar, whlShrinkImage, setWheelChar, resetWheelChar, WHL_N, WHL_BULBS, WHL_DEFAULT_IMG, WHL_IDB_KEY, TIMER_STYLE_OPTIONS, timerSet, showTimer, idbGet, parseExamUrl, examUrl, openExam, closeExam, isExamOpen, renderExamBtn, DEFAULT_EXAM_URL, APP_UPDATED, HOL_BUILTIN, HOL_WORK_BUILTIN, HOL_CACHE_KEY, HOL_CDN, parseHolJSON, holYear, holCache, resetHolCache: () => { _holCache = null; }, refreshHolidays, schoolDayOn, dayInfo, isOffDay, isSchoolDay, effWd, nextSchoolDay, holRunAround, buildHolidayParts, upcomingHolidays, normalizeSchoolDays, holStatusText, upsertSchoolDay, deleteSchoolDay, ctHoliday, regularSchedule, todaySchedule, subjectOnDate, classOnDate, weekTableHTML, renderSchedule, renderHomeworkPanel, setSdEdit: v => { sdEditId = v; }, normalizeApps, defaultApps, JL_APPS, RW_WALL_URL, RW_GUIDE_URL, TWB_GUIDE_URL, isReadingWallApp, appGuideUrl, appTileHTML, jlDefaults, BUILTIN_APP_IDS, addMissingBuiltins, TUTORIAL_URL, syncExamMirror, appList, appById, pinnedApps, renderAppButtons, openApp, closeApp, openAppCenter, setAppPinned, moveApp, upsertApp, deleteApp, ctApps, APP_MAX_PINNED, appCategories, filterAppTiles, getAppCat: () => appCat, setAppCat: c => { appCat = c; }, setAppQuery: q => { appQuery = q; }, setApEdit: v => { apEditId = v; }, getExam: () => exam, defaultAnnouncement, isDefaultAnnouncement, migrateAnnouncement, OLD_DEFAULT_ANN, buildAnnParts, buildHwAnnParts, SCAL_GAS_CODE, scalDaysInput, scalDays, SCAL_CAL_ID, SCAL_DAYS_DEFAULT, defaultSchoolCal, normalizeSchoolCal, normalizeScalPicks, scalEvent, scalEvents, parseSchoolCal, scalUrl, parseScalUrl, scalRefresh, scalAuto, scalInRange, scalExcluded, scalVisible, scalWhen, buildSchoolCalParts, scalSetPick, scalPickVisible, scalClearPicks, scalStatusText, scalRender, scalCopyCode, ctSchoolCal, setScalQuery: q => { scalQuery = q; }, getScalQuery: () => scalQuery, newYearReset, markHwAllDone, markTaskAllDone, withClassName, buildCountdownParts, migrateTaskAnnounce, migrateHomework,
+    ttParity, ttParitySet, ttSetThisWeek, ttMondayOf, ttAltOf, ttHasAlt, ttSubjectOf, ttClassFor, normalizeTtAlt, normalizeTtWeek, weekTableHTML,
     todaySchedule, regularSchedule, applyDayOverride, clearDayOverride, getOverride, periodChanged, subjectOnDate, dateOfWeekday,
     normalizeMusic, parseMusicUrl, nameFromUrl, musicNextIndex, nextLoopMode, addUrlTrack, addFileTrackMeta, removeTrack, setMusicLoop, cycleMusicLoop, addMusicFiles, pickMusicFiles, pickMusicFolder, musicStoredSummary, musicUsesBrowserCopy, canPickMusicFolder, fmtMB, refreshMusicAvail, musicIdbGet: k => idbGet(k), MUSIC_MAX_FOLDER,
     musicStepId, musicAfterEndId, playTrack, stopMusic, pauseMusic, playAmbient, renderMusic, renderAmbient, refreshMusicAvail, idbGet, idbSet, idbDel, idbDelPrefix,
